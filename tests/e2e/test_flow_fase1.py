@@ -1,4 +1,4 @@
-"""End to end: the transitions of docs/design/fase1.statemachine.json, through the real command.
+"""End to end: the transitions of the evaluation flow, through the real command.
 
 Invented data only. Downloads use file:// URLs, so no test touches the network or data/raw.
 """

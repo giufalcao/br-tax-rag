@@ -1,10 +1,12 @@
 # br-tax-rag
 
-A retrieval-augmented system for questions about Brazilian personal income tax, built evaluation first. The data is [BR-TaxQA-R](https://huggingface.co/datasets/unicamp-dl/BR-TaxQA-R): 715 questions with reference answers and the legal sources behind them.
+Answering questions about Brazilian personal income tax from the law itself, with sources. A wrong answer here has a cost: someone deducts what they can't, or leaves money behind.
 
-I built the evaluation before the system, so every change can be measured the same way. Nothing here is tax advice.
+I built the evaluation before the system. Most RAG projects start with a demo and look for a metric later. This one started by defining what "better" means, so every change can be measured the same way, and reverted when it doesn't pay off.
 
-## Status
+The data is [BR-TaxQA-R](https://huggingface.co/datasets/unicamp-dl/BR-TaxQA-R): 715 questions with reference answers and the legal sources behind them.
+
+## Where it stands
 
 | Step | State |
 |---|---|
@@ -13,21 +15,41 @@ I built the evaluation before the system, so every change can be measured the sa
 | Improvements, one at a time | not started |
 | LLM judge, calibrated against human labels | later, if rules miss too much |
 
-**There are no results yet.** This section changes when the baseline is measured.
+There are no results yet. Nothing here is tax advice.
+
+## What I fixed before any model ran
+
+- **The obvious split was broken.** Keeping linked questions on the same side creates one group of 226, larger than the whole test set. I split by question instead and report linked and independent scores separately.
+- **Chunk size could change the score.** In a simulation, the same ranking got a different law recall depending on how many passages each law was cut into. Law scores now count distinct laws, as long as search returns enough of them.
+- **A law's date is not an answer.** "Lei 9.250, de 1995" was being read as a value the answer had to contain. Norm names are now separated from real dates and deadlines.
+- **The corpus repeats itself.** 17 documents appear twice under different names. They count as one.
 
 ## How the system will grow
 
-1. Start simple: fixed-size passages, local embeddings, one model answering with citations.
-2. Measure search before paying for any answer.
-3. Measure the baseline on the test split once.
-4. Classify the wrong answers with an error taxonomy and read a sample by hand.
-5. Write down the hypothesis, change one thing, measure, keep it or undo it, with the cost.
+```mermaid
+flowchart LR
+    A[Simple baseline] --> B[Classify errors]
+    B --> C[Read a sample by hand]
+    C --> D[Write the hypothesis]
+    D --> E[Change one thing]
+    E --> F{Worth the cost?}
+    F -- keep or undo --> B
+```
 
-Targets for the development split, written before the baseline: document recall@5 of 0.80, document recall@20 of 0.90, article recall@5 of 0.70 and document MRR of 0.70.
+Search is measured before paying for any answer. The test split is used twice: once for the baseline and once for the final system.
 
-## What the evaluation measures
+Targets for the development split, written before the baseline so I can't move them later:
 
-Any system writes one JSON line per question (retrieved passages, answer, citations, tokens, cost, latency). The evaluation reads that file and the gold references. It calls no model, so the same file always gives the same report.
+| Metric | Target |
+|---|---|
+| Document recall@5 | 0.80 |
+| Document recall@20 | 0.90 |
+| Article recall@5 | 0.70 |
+| Document MRR | 0.70 |
+
+## What gets measured
+
+Any system writes one JSON line per question. The evaluation reads that file and the gold references. It calls no model, so the same file always gives the same report.
 
 | Question | Metric |
 |---|---|
@@ -36,17 +58,30 @@ Any system writes one JSON line per question (retrieved passages, answer, citati
 | Are the amounts, percentages, dates and deadlines right? | share of gold values present |
 | Where did a wrong answer go wrong? | first failing stage: retrieval, generation or citation |
 
-The cut at 5, 10 or 20 differs by level. **By article** it counts retrieved passages: recall@k is what the first k cover, and precision@k is the share of them with a gold article. **By law** it counts distinct laws, in the order they first appear, and precision@k is the share of those laws that are gold. With a list long enough to reach k distinct laws, the size of the passages does not change the law scores. With a short list it does, so the report shows the mean number of distinct laws retrieved. The two levels are not comparable at the same k.
+The report also has a per-question funnel, slices (one law or several, with or without values, linked or independent questions), cost and latency. `rouge_l` and `bleu` are there for reference only.
 
-For nDCG, a passage takes one position for each gold law or article it brings for the first time, and one position if it brings none. The ideal holds every gold item, so 1.0 means all of them came first. The order of the list inside a passage changes nothing. The report shows the mean number of articles per retrieved passage: read it before comparing systems that split the laws differently.
+## Run it
 
-The report also shows `rouge_l` and `bleu`, the word overlap with the reference answer. They are there for reference only and are not a quality score.
+End to end with Docker, on invented data, with no network and no key:
 
-The report also has a per-question funnel, slices (one law or several, with or without values, linked to the other split or independent), cost and latency.
+```bash
+docker compose run --rm demo
+docker compose run --rm test
+```
+
+On the real data, with [uv](https://docs.astral.sh/uv/):
+
+```bash
+uv run br-tax-rag download
+uv run br-tax-rag evaluate predictions.jsonl --split dev
+uv run pytest
+```
+
+`download` fetches the files at a pinned revision and checks their hashes. Add `--closed-book` to `evaluate` for a system without search.
 
 ## Predictions file
 
-One JSON object per line:
+One JSON object per line, shown here on several lines:
 
 ```json
 {"question_id": "001",
@@ -56,54 +91,21 @@ One JSON object per line:
  "input_tokens": 0, "output_tokens": 0, "cost_usd": 0, "latency_ms": 0}
 ```
 
-(shown on several lines to be readable). `retrieved` is in rank order. Each passage has a list, `articles`, because a passage may cover several. It replaced the single `article` field, which is now rejected. An empty or missing list means no label, and that passage scores nothing by article. A citation has one `article`.
+`retrieved` is in rank order.
 
-## Run it end to end with Docker
+## How the scores are computed
 
-```bash
-docker compose run --rm demo
-docker compose run --rm test
-```
-
-`demo` runs the real command on invented data: it downloads from local files, splits, and evaluates predictions with some right and some wrong answers, then prints the report. `test` runs the whole test suite. The containers have no network. The image holds only code, tests and the demo, never the dataset or any key. After a change in the code, add `--build`.
-
-## How to run
-
-With [uv](https://docs.astral.sh/uv/), from the project root:
-
-```bash
-uv run br-tax-rag download
-uv run br-tax-rag evaluate predictions.jsonl --split dev
-uv run br-tax-rag evaluate predictions.jsonl --split dev --closed-book
-uv run pytest
-```
-
-`download` fetches the files at a pinned revision and checks their hashes. Tests use invented data and need no network.
-
-Use `--closed-book` only for a system without search. It leaves the search metrics out, and it rejects predictions that have retrieved passages. Without it, a run that retrieves nothing scores zero on them. The report says which mode it ran in.
-
-## Decisions
-
-- **The split is frozen** in `configs/split.json`: 501 development and 214 test questions, stratified by having a legal reference. Linked questions form a group of 226, too large to keep on one side, so the report scores linked and independent ones separately.
-- **The test split is for two moments**, the baseline and the final system. The command asks for `--milestone`.
-- **17 documents appear twice** in the corpus under different names and count as one.
+The cut at 5, 10 or 20 counts distinct laws for law scores and retrieved passages for article scores, so the two are not comparable at the same k. A short result list can lower the law scores, and the report shows how many distinct laws came back. For nDCG, a passage takes one position for each gold law or article it brings for the first time, and 1.0 means all of them came first. The report also shows the mean number of articles per passage: check it before comparing systems that cut the laws differently.
 
 ## Limits
 
-- Rules do not tell whether a free-text answer is complete or correct. An omitted exception with no number in it goes unnoticed.
-- Some questions have more than 5 gold documents, so with one law per passage a perfect system reaches 0.964 in document recall@5 on the development split.
-- A date that follows "nº X, de" is read as the name of a norm and not as a value. Receipts, invoices, processes, instalments, contracts, cheques and similar are exceptions when the noun is at most two words before the number. Anything else numbered can still lose its date.
-- precision@k divides by the passages returned, so returning fewer than k is not penalised.
-- A system that does not label its passages with articles scores zero by article.
-- Law dates are skipped by pattern. A form not seen in the data may still be read as a value.
-- Law references written without the year can be ambiguous and stay unresolved.
+- Rules don't tell whether a free-text answer is complete or correct. An omitted exception with no number in it goes unnoticed.
+- Some questions have more than 5 gold laws, so a perfect system reaches 0.964 in document recall@5 on the development split.
+- Norm dates are skipped by pattern. A form not seen in the data can be read as a value, and some numbered documents can lose a real date.
+- precision@k divides by what was returned, so returning fewer than k is not penalised.
+- A system that doesn't label passages with articles scores zero by article.
+- Law references without the year can be ambiguous and stay unresolved.
 
-More limits, and the plan, are in [docs/design/fase1-plano.md](docs/design/fase1-plano.md) (in Portuguese).
+## Data and license
 
-## Data
-
-BR-TaxQA-R, by Unicamp's deep learning group, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The data is downloaded, not stored in this repository.
-
-## License
-
-The code is licensed under [Apache 2.0](LICENSE). The data keeps its own license.
+BR-TaxQA-R is by Unicamp's deep learning group, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It is downloaded, not stored here. The code is [Apache 2.0](LICENSE).
