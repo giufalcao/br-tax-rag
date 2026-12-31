@@ -150,10 +150,10 @@ def test_fase1_download_with_different_hash_stops_and_discards_the_file(tmp_path
 @pytest.mark.parametrize(
     ("content", "error"),
     [
-        pytest.param('[{"question_number": "001"}]', "KeyError", id="missing_field"),
-        pytest.param("<html>not found</html>", "JSONDecodeError", id="not_json"),
-        pytest.param('[{"question_number": 1}]', "KeyError", id="wrong_type"),
-        pytest.param('{"a": 1}', "TypeError", id="object_for_list"),
+        pytest.param('[{"question_number": "001"}]', "Field required", id="missing_field"),
+        pytest.param("<html>not found</html>", "Invalid JSON", id="not_json"),
+        pytest.param('[{"question_number": 1}]', "valid string", id="wrong_type"),
+        pytest.param('{"a": 1}', "valid array", id="object_for_list"),
     ],
 )
 def test_fase1_split_of_unexpected_format_stops_without_split_file(

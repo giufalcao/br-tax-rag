@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from br_tax_rag.data import DataFormatError
 from br_tax_rag.download import HashMismatch, download
 
 
@@ -43,3 +44,11 @@ def test_optional_files_only_when_asked(tmp_path: Path) -> None:
     config.write_text(json.dumps(content))
     assert download(config, tmp_path / "raw") == ["a.json"]
     assert download(config, tmp_path / "raw", include_optional=True) == ["big.json"]
+
+
+@pytest.mark.parametrize("content", ["not json", "[]", '{"base_url": "file:///x"}'])
+def test_malformed_manifest_is_a_format_error(tmp_path: Path, content: str) -> None:
+    config = tmp_path / "data.json"
+    config.write_text(content)
+    with pytest.raises(DataFormatError, match="data.json"):
+        download(config, tmp_path / "raw")

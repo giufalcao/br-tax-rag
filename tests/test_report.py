@@ -227,3 +227,26 @@ def test_slices_by_number_of_laws_and_article_exclusions() -> None:
     both = evaluate(DATASET, PERFECT, ids=["001", "002"], other_ids=[])
     assert list(both["slices"]["laws"]) == ["none", "one"]
     assert both["excluded_without_article_reference"] == 1
+
+
+def test_precision_and_recall_of_citations_keep_their_names() -> None:
+    metrics = score(BOTH, cited=("Lei nº 1", "Lei nº 3", "Lei nº 4"))["per_question"][0]["metrics"]
+    assert (metrics["doc_precision"], metrics["doc_citation_recall"]) == (0.3333333333333333, 0.5)
+
+
+def test_law_date_is_not_a_wrong_value() -> None:
+    answer = "R$ 100, conforme a Lei 9.250, de 26 de dezembro de 1995, em 30 dias"
+    report = score(BOTH, answer, cited=("Lei nº 1", "Lei nº 2"))
+    assert errors(report) == ["generation.missing_value"]
+
+
+def test_dataset_titles_name_the_documents() -> None:
+    titled = LAWS.model_copy(update={"titles": {"Lei do Imposto": "Lei nº 1"}})
+    prediction = Prediction(
+        question_id="001",
+        retrieved=[],
+        answer="x",
+        citations=[Citation(doc_id="Lei do Imposto"), Citation(doc_id="Lei nº 2")],
+    )
+    report = evaluate(titled, {"001": prediction}, ids=["001"], other_ids=[])
+    assert report["metrics"]["doc_f1"]["mean"] == 1

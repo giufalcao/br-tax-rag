@@ -8,12 +8,15 @@ _MONTHS = (
 # Thousands with "." first; otherwise "," or "." is the decimal mark.
 _THOUSANDS = r"\d{1,3}(?:\.\d{3})+(?!\d)(?:,\d+)?"
 _NUMBER = rf"{_THOUSANDS}|\d+(?:[.,]\d+)?"
+_DATE = r"(?:\d{1,2}º?\s+de\s+\w+\s+de\s+\d{4}|\d{1,2}[/.]\d{1,2}[/.]\d{4})"
 # A law's own date is part of its name, not a value of the answer.
 _LAW = re.compile(
     r"\b(?:lei|decreto|instrução\s+normativa|medida\s+provisória|portaria|parecer|ato|solução"
     r"|resolução|emenda\s+constitucional)"
-    # The gap up to "nº" holds no value; only an office code such as "SRRF06" has digits.
-    r"(?:SRRF\d\d|[^,;.%$\d]){0,60}?\bn[º°o.]*\s*\d[\d./]*(?:,?\s*de\s+\d{1,2}º?\s+de\s+\w+\s+de\s+\d{4})?",
+    # The gap up to the number holds no value; only an office code such as "SRRF06" has digits.
+    r"(?:SRRF\d\d|[^,;.%$\d]){0,60}?"
+    # Without "nº", only a number that is not a year and is followed by a date is surely a law.
+    rf"(?:\bn[º°o.]*\s*\d[\d./]*(?:,?\s*de\s+{_DATE})?|\b(?!(?:19|20)\d\d\b)\d[\d.]*,?\s*de\s+{_DATE})",
     re.IGNORECASE,
 )
 _MONEY = re.compile(
@@ -25,6 +28,7 @@ _WRITTEN_DATE = re.compile(
     rf"\b(\d{{1,2}})º?\s+de\s+({'|'.join(_MONTHS)})\s+de\s+(\d{{4}})", re.IGNORECASE
 )
 _DURATION = re.compile(rf"\b({_NUMBER})\s*(?:\([^)]{{1,40}}\)\s*)?(dia|mês|mes|ano)", re.IGNORECASE)
+_UNITS = {"mês": "month", "mes": "month", "dia": "day", "ano": "year"}
 _SCALE = {
     "": 1,
     "mil": 1_000,
@@ -53,6 +57,14 @@ def extract_values(text: str) -> set[tuple[str, str]]:
     for day, name, year in _WRITTEN_DATE.findall(text):
         found.add(("date", f"{year}-{_MONTHS.index(name.lower()) + 1:02}-{int(day):02}"))
     for amount, unit in _DURATION.findall(text):
-        unit = {"mês": "month", "mes": "month", "dia": "day", "ano": "year"}[unit.lower()]
-        found.add((unit, f"{_number(amount):g}"))
+        found.add((_UNITS[unit.lower()], f"{_number(amount):g}"))
     return found
+
+
+def conflicts(values: set[tuple[str, str]], gold: set[tuple[str, str]]) -> bool:
+    """A gold value is missing and another of its kind is there instead. Durations are one kind."""
+
+    def kinds(items: set[tuple[str, str]]) -> set[str]:
+        return {"duration" if kind in _UNITS.values() else kind for kind, _ in items}
+
+    return bool(kinds(gold - values) & kinds(values - gold))

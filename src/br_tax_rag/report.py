@@ -8,7 +8,7 @@ from br_tax_rag.data import Dataset, Question
 from br_tax_rag.errors import TAXONOMY_VERSION, Signals, classify
 from br_tax_rag.metrics.citations import precision_recall_f1
 from br_tax_rag.metrics.retrieval import recall_at_k, reciprocal_rank
-from br_tax_rag.metrics.values import extract_values
+from br_tax_rag.metrics.values import conflicts, extract_values
 from br_tax_rag.normalize import LawResolver, article_ids
 from br_tax_rag.predictions import Prediction, Retrieved
 from br_tax_rag.split import is_linked_to
@@ -91,7 +91,7 @@ def _score(
     if gold_values:
         metrics["values_recall"] = len(values & gold_values) / len(gold_values)
         funnel["values"] = signals["values_ok"] = gold_values <= values
-        signals["extra_value"] = bool(values - gold_values)
+        signals["conflicting_value"] = conflicts(values, gold_values)
 
     return {
         "id": question.id,

@@ -159,3 +159,45 @@ def test_year_learned_from_one_name_holds_for_the_others() -> None:
     )
     assert resolver.resolve("Ato Declaratório SRF nº 26, de 1950") is None
     assert resolver.resolve("Ato Declaratório SRF nº 26, de 2003") == "Ato Declaratório SRF nº 26"
+
+
+CIRCULAR = "Circular do Banco Central do Brasil nº 3.432, de 3 de fevereiro de 2009"
+MISLABELLED = "Regulamento da Receita Federal do Brasil - RIR/2018"  # as in the dataset
+
+
+@pytest.mark.parametrize("mention", ["Decreto nº 9.580", "Decreto 9.580", "RIR/2018", DECREE])
+def test_title_of_another_document_does_not_take_a_corpus_number(mention: str) -> None:
+    resolver = LawResolver([DECREE, CIRCULAR], titles={MISLABELLED: CIRCULAR, RIR: DECREE})
+    assert resolver.resolve(mention) == DECREE
+    assert resolver.resolve(MISLABELLED) == CIRCULAR
+
+
+@pytest.mark.parametrize(
+    "mention",
+    [
+        "Lei nº 9.250, de 26/12/95",
+        "Lei nº 9.250, de 26-12-1995",
+        "Lei nº 9.250/1995, atualizada em 01/01/2024",
+        "Lei nº 9.250 (tabela de 2024)",
+        "Lei nº 9.250, com redação dada pela Lei nº 11.052, de 2004",
+        "Lei nº 9.250, de 26 de dezembro",
+    ],
+)
+def test_only_the_date_right_after_the_number_is_the_year(mention: str) -> None:
+    assert TITLED.resolve(mention) == "Lei nº 9.250, de 26 de dezembro de 1995"
+
+
+@pytest.mark.parametrize("mention", ["Lei nº 9.250, de 26/12/50", "Lei nº 9.250, de 26-12-1950"])
+def test_contradicting_numeric_date_resolves_to_nothing(mention: str) -> None:
+    assert TITLED.resolve(mention) is None
+
+
+def test_law_in_parentheses_after_its_common_name_resolves() -> None:
+    assert TITLED.resolve("Regulamento do Imposto de Renda (Decreto nº 9.580/2018)") == DECREE
+
+
+@pytest.mark.parametrize(
+    "mention", ["RIR/99", "RIR/1999", "Regulamento do Imposto de Renda de 1999"]
+)
+def test_previous_income_tax_regulation_is_decree_3000(mention: str) -> None:
+    assert LawResolver([DECREE, "Decreto nº 3.000"]).resolve(mention) == "Decreto nº 3.000"

@@ -8,17 +8,31 @@ _ARTICLE = re.compile(r"(\d{1,4}(?:\.\d{3})?)\s*(?:\.?\s*[ºo°])?(-[A-Za-z]\b)?
 _RANGE = re.compile(rf"{_ARTICLE.pattern}\s+(?:a|ao)\s+{_ARTICLE.pattern}")
 _NUMBER = re.compile(r"(\d[\d.]*)")
 _MARKER = re.compile(r"\bn\s?\.?\s?[o°]?\.?\s*(?=\d)")
-# The year of issue, read after the number: "26/08/2020", "/95", "de 3 de maio de 1985", "701 2016".
-_YEARS = (
-    re.compile(r"\b\d{1,2}[/.]\d{1,2}[/.]((?:19|20)\d\d)\b"),
-    re.compile(
-        r"(?:/|\bde |\bde \d{1,2}o? de [a-z]+ de |^ )((?:19|20)\d\d|(?<=/)\d\d|(?<=de )\d\d)"
-        r"(?![\d.]| de )"
+# The year of issue, only right after the number: "/95", " 2016", ", de 1995", ", de 26/12/95",
+# ", de 3 de maio de 1985". Any later year belongs to something else.
+_YEAR = re.compile(
+    r"(?:-\d+)?"  # reissue of a provisional measure: 2.158-35
+    r"(?:/|\s*,?\s*(?:de )?(?:\d\d?[/.-]\d\d?[/.-]|\d\d?o? de [a-z]+ de |(?=\d{4})))"
+    r"((?:19|20)?\d\d)(?!\d)"
+)
+_SHORT_NAMES = (
+    (re.compile(r"^in\b"), "instrucao normativa"),
+    (re.compile(r"^mp\b"), "medida provisoria"),
+    (re.compile(r"\bpgfn(?:[ /]?(?:crj|cat|pga)\b)*/?"), "pgfn "),
+    # The income tax regulation is usually named without the number of its decree.
+    *(
+        (
+            re.compile(
+                r"^\D*(?:\brir|regulamento do imposto (?:sobre a|de) renda)"
+                rf"\W*(?:de )?{edition}\b.*"
+            ),
+            decree,
+        )
+        for edition, decree in (("2018", "decreto 9580"), ("(?:19)?99", "decreto 3000"))
     ),
 )
-# The income tax regulation is usually named without the number of the decree that carries it.
-_RIR = re.compile(r"\brir\b|regulamento do imposto (?:sobre a|de) renda")
-_RIR_DECREES = {"2018": "9580", "1999": "3000", "99": "3000"}
+# What comes before the kind: "Regulamento ..., aprovado pelo Decreto", "Regulamento ... (Decreto".
+_LEAD_IN = re.compile(r"[,(]|\baprovad[oa] pel[oa]\b")
 
 
 def article_ids(raw: str) -> list[str]:
@@ -47,37 +61,28 @@ def _plain(text: str) -> str:
 def _parse(name: str) -> tuple[tuple[str, str] | None, str | None]:
     """((kind, number), year), e.g. (("lei", "9250"), "1995"). Either part may be None."""
     text = re.sub(r"\([a-z]+\)", " ", _plain(name))  # an acronym such as (CLT) or (AD)
-    text = re.sub(r"^in\b", "instrucao normativa", text)
-    text = re.sub(r"^mp\b", "medida provisoria", text)
-    text = re.sub(r"\bpgfn(?:[ /]?(?:crj|cat|pga)\b)*/?", "pgfn ", text)
+    for pattern, name_in_full in _SHORT_NAMES:
+        text = pattern.sub(name_in_full, text)
     marked = _MARKER.search(text)
     number = _NUMBER.search(text, marked.end() if marked else 0)
-    if not marked and _RIR.search(text):
-        edition = re.search(r"\b(2018|1999|99)\b", text)
-        return (("decreto", _RIR_DECREES[edition[1]]), None) if edition else (None, None)
     if not number:
         return None, None
-    head = text[: marked.start() if marked else number.start()]
-    head = head.split(",")[-1] if "," in head else head
-    head = re.sub(r"^.*\baprovad[oa] pel[oa]\b", " ", head)
+    head = _LEAD_IN.split(text[: marked.start() if marked else number.start()])[-1]
     head = re.sub(r"\b(rfb|srf|cosit|cst)\b", " ", head)
     key = re.sub(r"[^a-z]", "", head), number[1].rstrip(".").replace(".", "")
-    year = None
-    for pattern in _YEARS:
-        found = pattern.search(text[number.end() :])
-        if found:
-            year = found[1]
-            if len(year) == 2:
-                year = ("19" if int(year) > 30 else "20") + year
-            break
-    return key, year
+    found = _YEAR.match(text, number.end())
+    if not found:
+        return key, None
+    year = found[1]
+    return key, year if len(year) == 4 else ("19" if int(year) > 30 else "20") + year
 
 
 class LawResolver:
     """Map a free-text mention to a document id of the corpus.
 
     aliases maps duplicated documents to the id that is kept; titles maps the other names
-    the dataset uses for a document to its id.
+    the dataset uses for a document to its id. A title may be wrong, so it never claims a
+    (kind, number) that a corpus document already has.
     """
 
     def __init__(
@@ -86,17 +91,15 @@ class LawResolver:
         aliases: Mapping[str, str] | None = None,
         titles: Mapping[str, str] | None = None,
     ) -> None:
-        names = {doc_id: doc_id for doc_id in doc_ids}
-        for extra in (aliases or {}, titles or {}):
-            for name, doc_id in extra.items():
-                names.setdefault(name, doc_id)
+        corpus = {doc_id: doc_id for doc_id in doc_ids} | dict(aliases or {})
+        owned = {_parse(name)[0] for name in corpus}
         self._exact: dict[str, str] = {}
         self._keys: dict[tuple[str, str], set[str]] = {}
         self._years: dict[str, set[str]] = {}  # every year any name of a document carries
-        for name, doc_id in names.items():
+        for name, doc_id in [*corpus.items(), *(titles or {}).items()]:
             self._exact.setdefault(_plain(name), doc_id)
             key, year = _parse(name)
-            if key:
+            if key and (name in corpus or key not in owned):
                 self._keys.setdefault(key, set()).add(doc_id)
             if year:
                 self._years.setdefault(doc_id, set()).add(year)

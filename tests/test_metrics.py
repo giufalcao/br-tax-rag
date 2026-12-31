@@ -2,7 +2,7 @@ import pytest
 
 from br_tax_rag.metrics.citations import precision_recall_f1
 from br_tax_rag.metrics.retrieval import recall_at_k, reciprocal_rank
-from br_tax_rag.metrics.values import extract_values
+from br_tax_rag.metrics.values import conflicts, extract_values
 
 
 def test_recall_and_reciprocal_rank_ignore_repeats() -> None:
@@ -96,3 +96,42 @@ def test_precision_and_recall_are_not_interchangeable() -> None:
 
 def test_recall_divides_by_the_gold_size_only() -> None:
     assert recall_at_k(["a", "x", "y"], {"a"}, k=3) == 1.0
+
+
+@pytest.mark.parametrize(
+    "mention",
+    [
+        "Conforme a Lei 9.250, de 26 de dezembro de 1995, sim.",
+        "Instrução Normativa RFB 1.500, de 29 de outubro de 2014",
+        "Lei nº 9.250, de 26/12/1995",
+        "Solução de Consulta SRRF06/Disit nº 6.007, de 25 de março de 2019",
+    ],
+)
+def test_law_dates_are_ignored_with_or_without_the_number_sign(mention: str) -> None:
+    assert extract_values(mention) == set()
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "A lei fixa o prazo de 5 anos, até 15 de março de 2024",
+            {("year", "5"), ("date", "2024-03-15")},
+        ),
+        ("O decreto vale em 2024, de 1º de janeiro de 2024", {("date", "2024-01-01")}),
+    ],
+)
+def test_dates_set_by_a_law_are_still_values(text: str, expected: set[tuple[str, str]]) -> None:
+    assert extract_values(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [("10% e R$ 5", True), ("R$ 100, 10% e 20%", False), ("R$ 100", False), ("Sim.", False)],
+)
+def test_conflict_needs_another_value_of_the_missing_kind(answer: str, expected: bool) -> None:
+    assert conflicts(extract_values(answer), extract_values("R$ 100 e 10%, em 2 meses")) is expected
+
+
+def test_durations_in_other_units_conflict() -> None:
+    assert conflicts(extract_values("2 anos"), extract_values("2 meses"))
