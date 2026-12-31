@@ -27,3 +27,49 @@ def test_bad_split_file_is_a_one_line_stop(data_dir: Path, tmp_path: Path) -> No
     with pytest.raises(SystemExit) as stop:
         cli.main(["evaluate", "p.jsonl", "--data", str(data_dir), "--split-file", str(split)])
     assert stop.value.code == 1
+
+
+def run_index(data_dir: Path, tmp_path: Path) -> list[str]:
+    split = tmp_path / "split.json"
+    split.write_text(json.dumps({"dev": ["001"], "test": ["002"]}))
+    where = ["--data", str(data_dir), "--split-file", str(split)]
+    cli.main(["index", *where, "--index", str(tmp_path / "index"), "--embedder", "fake"])
+    return [*where, "--index", str(tmp_path / "index")]
+
+
+def test_index_then_retrieve_writes_what_evaluate_accepts(
+    data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    where = run_index(data_dir, tmp_path)
+    indexed = capsys.readouterr()
+    assert "1 chunks from 1 documents, 0 without article" in indexed.out
+    assert "leakage: 2 questions" in indexed.err  # "Texto." is whole inside the law
+    rows = tmp_path / "rows.jsonl"
+    cli.main(["retrieve", *where, "--out", str(rows)])
+    assert [json.loads(line)["question_id"] for line in rows.read_text().splitlines()] == ["001"]
+    report = tmp_path / "report.json"
+    cli.main(["evaluate", str(rows), *where[:4], "--out", str(report)])
+    assert json.loads(report.read_text())["metrics"]["doc_recall@5"]["mean"] == 1.0
+
+
+def test_retrieving_the_test_split_needs_a_milestone(data_dir: Path, tmp_path: Path) -> None:
+    where = run_index(data_dir, tmp_path)
+    rows = tmp_path / "rows.jsonl"
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["retrieve", *where, "--split", "test", "--out", str(rows)])
+    assert stop.value.code == 2
+    assert not rows.exists()
+
+
+def test_retrieve_without_an_index_is_a_one_line_stop(
+    data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    split = tmp_path / "split.json"
+    split.write_text(json.dumps({"dev": ["001"], "test": ["002"]}))
+    with pytest.raises(SystemExit) as stop:
+        cli.main(
+            ["retrieve", "--data", str(data_dir), "--split-file", str(split)]
+            + ["--index", str(tmp_path / "none")]
+        )
+    assert stop.value.code == 1
+    assert "error: InvalidIndex: no index" in capsys.readouterr().err
