@@ -76,3 +76,9 @@ def test_a_bad_reply_is_an_empty_answer_that_still_costs(
     row, found = predict(QUESTION, [], reply(text, status))
     assert (found, row.answer, row.citations) == (failure, "", [])
     assert row.cost_usd == 0.5
+
+
+def test_both_variants_say_which_tax_year_the_questions_are_about() -> None:
+    for context in (None, []):
+        instructions = build_request(QUESTION, context).instructions
+        assert "exercício de 2024, ano-calendário de 2023" in instructions

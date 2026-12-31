@@ -9,6 +9,7 @@ from br_tax_rag.predictions import Citation, Prediction, Retrieved
 
 _TASK = (
     "Você responde perguntas sobre o Imposto de Renda da Pessoa Física no Brasil. "
+    "As perguntas são sobre o exercício de 2024, ano-calendário de 2023. "
     "Responda em português, de forma direta, com os valores, prazos e percentuais que a "
     "pergunta pedir. Em citations, liste cada norma e artigo em que a resposta se apoia: "
     'law é o nome da norma (por exemplo "Lei nº 9.250") e article é só o número do artigo, '
