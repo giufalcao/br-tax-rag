@@ -1,32 +1,40 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="210" viewBox="0 0 1200 210" role="img" aria-label="Improvement loop: simple baseline, classify the errors, read a sample by hand, write the hypothesis, change one thing, measure and keep or undo, then classify the errors again" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="16">
-<rect width="1200" height="210" rx="10" fill="#ffffff"/>
-<rect x="20" y="30" width="160" height="74" rx="10" fill="#f6f8fa" stroke="#57606a" stroke-width="1.5"/>
-<text x="100.0" y="63" text-anchor="middle" fill="#1f2328">Simple</text>
-<text x="100.0" y="83" text-anchor="middle" fill="#1f2328">baseline</text>
-<line x1="182" y1="67" x2="217" y2="67" stroke="#57606a" stroke-width="1.8"/>
-<rect x="220" y="30" width="160" height="74" rx="10" fill="#f6f8fa" stroke="#0969da" stroke-width="1.5"/>
-<text x="300.0" y="63" text-anchor="middle" fill="#1f2328">Classify</text>
-<text x="300.0" y="83" text-anchor="middle" fill="#1f2328">the errors</text>
-<line x1="382" y1="67" x2="417" y2="67" stroke="#57606a" stroke-width="1.8"/>
-<rect x="420" y="30" width="160" height="74" rx="10" fill="#f6f8fa" stroke="#0969da" stroke-width="1.5"/>
-<text x="500.0" y="63" text-anchor="middle" fill="#1f2328">Read a</text>
-<text x="500.0" y="83" text-anchor="middle" fill="#1f2328">sample by hand</text>
-<line x1="582" y1="67" x2="617" y2="67" stroke="#57606a" stroke-width="1.8"/>
-<rect x="620" y="30" width="160" height="74" rx="10" fill="#f6f8fa" stroke="#0969da" stroke-width="1.5"/>
-<text x="700.0" y="63" text-anchor="middle" fill="#1f2328">Write the</text>
-<text x="700.0" y="83" text-anchor="middle" fill="#1f2328">hypothesis</text>
-<line x1="782" y1="67" x2="817" y2="67" stroke="#57606a" stroke-width="1.8"/>
-<rect x="820" y="30" width="160" height="74" rx="10" fill="#f6f8fa" stroke="#0969da" stroke-width="1.5"/>
-<text x="900.0" y="63" text-anchor="middle" fill="#1f2328">Change</text>
-<text x="900.0" y="83" text-anchor="middle" fill="#1f2328">one thing</text>
-<line x1="982" y1="67" x2="1017" y2="67" stroke="#57606a" stroke-width="1.8"/>
-<rect x="1020" y="30" width="160" height="74" rx="10" fill="#f6f8fa" stroke="#0969da" stroke-width="1.5"/>
-<text x="1100.0" y="63" text-anchor="middle" fill="#1f2328">Measure:</text>
-<text x="1100.0" y="83" text-anchor="middle" fill="#1f2328">keep or undo</text>
-<path d="M1100.0,106 V170 H300.0 V109" fill="none" stroke="#57606a" stroke-width="1.8"/>
-<text x="700.0" y="192" text-anchor="middle" fill="#57606a" font-size="14">repeat while there is an error worth fixing</text><polygon points="219,67 209,62 209,72" fill="#57606a"/>
-<polygon points="419,67 409,62 409,72" fill="#57606a"/>
-<polygon points="619,67 609,62 609,72" fill="#57606a"/>
-<polygon points="819,67 809,62 809,72" fill="#57606a"/>
-<polygon points="1019,67 1009,62 1009,72" fill="#57606a"/>
-<polygon points="300,105 295,116 305,116" fill="#57606a"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="330" viewBox="0 0 1080 330" role="img" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title>Improvement loop: a simple baseline, then classify errors, read a sample, write a hypothesis, change one thing, measure and keep or undo, and repeat</title>
+<rect width="1080" height="330" rx="16" fill="#FDF8F4"/>
+<path d="M760 0 C840 70 930 -6 1000 44 S1060 92 1080 80" fill="none" stroke="#D9C4BF" stroke-width="1.5"/>
+<path d="M800 0 C870 52 940 4 1010 30 S1064 58 1080 52" fill="none" stroke="#D9C4BF" stroke-width="1"/>
+<path d="M0 262 C60 244 96 330 190 330" fill="none" stroke="#D9C4BF" stroke-width="1.5"/>
+<text x="32" y="62" font-size="12" letter-spacing="2" fill="#A47353">START</text>
+<text x="205" y="62" font-size="12" letter-spacing="2" fill="#663040">IMPROVEMENT LOOP</text>
+<rect x="32.0" y="80" width="150" height="112" rx="14" fill="#192939" stroke="#192939" stroke-width="1.5"/>
+<circle cx="55.0" cy="108" r="5" fill="#A47353"/>
+<text x="50.0" y="148" font-size="21" font-weight="300" fill="#FDF8F4">Baseline</text>
+<text x="50.0" y="171" font-size="13" font-weight="300" fill="#D9C4BF">simplest system</text>
+<path d="M186.0 136 H202.0 M196.0 130 L202.0 136 L196.0 142" fill="none" stroke="#A47353" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="205.2" y="80" width="150" height="112" rx="14" fill="#FFFFFF" stroke="#D9C4BF" stroke-width="1.5"/>
+<text x="223.2" y="112" font-size="13" fill="#663040">01</text>
+<text x="223.2" y="148" font-size="21" font-weight="300" fill="#192939">Classify</text>
+<text x="223.2" y="171" font-size="13" font-weight="300" fill="#555E65">the errors</text>
+<path d="M359.2 136 H375.2 M369.2 130 L375.2 136 L369.2 142" fill="none" stroke="#A47353" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="378.4" y="80" width="150" height="112" rx="14" fill="#FFFFFF" stroke="#D9C4BF" stroke-width="1.5"/>
+<text x="396.4" y="112" font-size="13" fill="#663040">02</text>
+<text x="396.4" y="148" font-size="21" font-weight="300" fill="#192939">Read</text>
+<text x="396.4" y="171" font-size="13" font-weight="300" fill="#555E65">50 wrong answers</text>
+<path d="M532.4 136 H548.4 M542.4 130 L548.4 136 L542.4 142" fill="none" stroke="#A47353" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="551.6" y="80" width="150" height="112" rx="14" fill="#FFFFFF" stroke="#D9C4BF" stroke-width="1.5"/>
+<text x="569.6" y="112" font-size="13" fill="#663040">03</text>
+<text x="569.6" y="148" font-size="21" font-weight="300" fill="#192939">Hypothesis</text>
+<text x="569.6" y="171" font-size="13" font-weight="300" fill="#555E65">written before</text>
+<path d="M705.6 136 H721.6 M715.6 130 L721.6 136 L715.6 142" fill="none" stroke="#A47353" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="724.8" y="80" width="150" height="112" rx="14" fill="#FFFFFF" stroke="#D9C4BF" stroke-width="1.5"/>
+<text x="742.8" y="112" font-size="13" fill="#663040">04</text>
+<text x="742.8" y="148" font-size="21" font-weight="300" fill="#192939">Change</text>
+<text x="742.8" y="171" font-size="13" font-weight="300" fill="#555E65">one thing only</text>
+<path d="M878.8 136 H894.8 M888.8 130 L894.8 136 L888.8 142" fill="none" stroke="#A47353" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="898.0" y="80" width="150" height="112" rx="14" fill="#663040" stroke="#663040" stroke-width="1.5"/>
+<text x="916.0" y="112" font-size="13" fill="#D9C4BF">05</text>
+<text x="916.0" y="148" font-size="21" font-weight="300" fill="#FDF8F4">Measure</text>
+<text x="916.0" y="171" font-size="13" font-weight="300" fill="#D9C4BF">keep or undo</text>
+<path d="M973.0 196 V238 Q973.0 258 953.0 258 H300.2 Q280.2 258 280.2 238 V200" fill="none" stroke="#663040" stroke-width="1.8" stroke-linecap="round"/>
+<path d="M274.2 207 L280.2 200 L286.2 207" fill="none" stroke="#663040" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="626.6" y="288" text-anchor="middle" font-size="14" font-weight="300" fill="#555E65">and again, while there is an error worth fixing</text></svg>
