@@ -335,3 +335,16 @@ def test_no_chunks_means_no_mean_of_articles() -> None:
     report = evaluate(LAWS, {"001": NOTHING}, ids=["001"], other_ids=[], closed_book=True)
     assert report["mean_articles_per_chunk"] is None
     assert "articles per retrieved chunk" not in summary(report)
+
+
+def test_document_metrics_do_not_depend_on_how_laws_are_cut_into_chunks() -> None:
+    def scores(repeats: int) -> dict[str, float]:
+        wrong = [Retrieved(doc_id="Lei nº 2", score=1, in_context=True)] * repeats
+        right = Retrieved(doc_id="Lei nº 1", articles=["8"], score=1, in_context=True)
+        answer = Prediction(question_id="001", retrieved=[*wrong, right], answer="", citations=[])
+        report = evaluate(DATASET, {"001": answer}, ids=["001"], other_ids=[])
+        metrics = report["per_question"][0]["metrics"]
+        return {k: v for k, v in metrics.items() if k.startswith("doc_")}
+
+    assert scores(1) == scores(7)
+    assert scores(7)["doc_recall@5"] == 1.0

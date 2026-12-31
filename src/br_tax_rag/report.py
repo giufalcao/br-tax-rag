@@ -69,7 +69,9 @@ def _score(
     signals: dict[str, bool] = {"empty": empty}
 
     if gold_docs and has_retrieval:
-        metrics |= _ranking_metrics("doc", [[d] for d in ranked], gold_docs)
+        # By law, not by chunk: how small the chunks are must not change the document scores.
+        laws = [[d] for d in dict.fromkeys(ranked)]
+        metrics |= _ranking_metrics("doc", laws, gold_docs)
         funnel["retrieved"] = signals["doc_retrieved"] = bool(set(ranked) & gold_docs)
         complete["retrieved"] = signals["all_docs_retrieved"] = gold_docs <= set(ranked)
         in_context = {doc(r.doc_id) for r in context}

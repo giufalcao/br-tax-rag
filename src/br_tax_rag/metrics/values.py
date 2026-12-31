@@ -17,7 +17,7 @@ _DATED = rf"{_LAW_NUMBER}(?:\s*(?:,|\be\b)\s*(?:{_ORDINAL}\s*)?{_LAW_NUMBER})*,?
 # Without "nº" the type of the norm is what tells a number from any other.
 _UNMARKED_NORM = (
     r"\b(?:lei|decreto|instru(?:ção|ções)\s+normativas?|medidas?\s+provisórias?|portaria|parecer|ato"
-    r"|solução|resolução|emenda\s+constitucional|nota\b|circular\b"
+    r"|solução|resolução|emenda\s+constitucional|nota\b(?!\s+fiscal)|circular\b"
     r"|(?-i:IN|MP|ADI)\b)"  # acronyms only in capitals
     r"[^,;.%$\d]{0,60}?"  # the gap up to the number holds no value
     # Only a number that is not a year and is followed by a date is surely a norm.
@@ -27,6 +27,12 @@ _LAW = re.compile(
     rf"(?:\b{_ORDINAL}\s*{_DATED}|{_UNMARKED_NORM})"
     # Further norms of a list: ", nº 2, de <date>" or "e 3, de <date>".
     rf"(?:\s*(?:,\s*(?:e\s+)?|\be\s+)(?:{_ORDINAL}\s*)?{_DATED})*",
+    re.IGNORECASE,
+)
+# Numbered and dated, but not a norm: the date after these is a value.
+_NOT_A_NORM = re.compile(
+    r"\b(?:recibo|processo|parcela|nota\s+fiscal|contrato|cheque|boleto|fatura|protocolo|guia"
+    r"|darf|apólice|matrícula|escritura|auto\s+de\s+infração)\s*$",
     re.IGNORECASE,
 )
 _MONEY = re.compile(
@@ -55,8 +61,13 @@ def _number(text: str) -> float:
     return float(text.replace(",", "."))
 
 
+def _drop_norm(match: re.Match[str]) -> str:
+    before = match.string[max(0, match.start() - 40) : match.start()]
+    return match.group() if _NOT_A_NORM.search(before) else " "
+
+
 def extract_values(text: str) -> set[tuple[str, str]]:
-    text = _LAW.sub(" ", text)
+    text = _LAW.sub(_drop_norm, text)
     found: set[tuple[str, str]] = set()
     for amount, scale in _MONEY.findall(text):
         found.add(("money", f"{_number(amount) * _SCALE[scale.lower()]:.2f}"))

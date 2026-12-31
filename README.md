@@ -17,7 +17,7 @@ Any system writes one JSON line per question (retrieved passages, answer, citati
 
 The cut at k is the first k retrieved passages. recall@k is what they cover, precision@k is the share of them with at least one gold law or article.
 
-For nDCG, a passage takes one position for each gold law or article it brings for the first time, and one position if it brings none. The order of the list inside a passage changes nothing, and a passage with a wide list is not penalised. The report shows the mean number of articles per retrieved passage: read it before comparing systems that split the laws differently.
+By article, the cut at 5, 10 or 20 counts retrieved passages. By law, it counts distinct laws, so how small the passages are does not change the score. For nDCG, a passage takes one position for each gold law or article it brings for the first time, and one position if it brings none. The ideal holds every gold item, so 1.0 means all of them came first. The order of the list inside a passage changes nothing. The report shows the mean number of articles per retrieved passage: read it before comparing systems that split the laws differently.
 
 The report also shows `rouge_l` and `bleu`, the word overlap with the reference answer. They are there for reference only and are not a quality score.
 
@@ -71,7 +71,7 @@ Use `--closed-book` only for a system without search. It leaves the search metri
 
 - Rules do not tell whether a free-text answer is complete or correct. An omitted exception with no number in it goes unnoticed.
 - Some questions have more than 5 gold documents, so with one law per passage a perfect system reaches 0.964 in document recall@5 on the development split.
-- "nº X, de <date>" is always read as the name of a norm, so the date of a receipt or a process written that way is not counted as a value.
+- A date that follows "nº X, de" is read as the name of a norm and not as a value. Common things that are not norms (receipts, invoices, processes, instalments, contracts) are exceptions; others can still lose their date.
 - precision@k divides by the passages returned, so returning fewer than k is not penalised.
 - A system that does not label its passages with articles scores zero by article.
 - Law dates are skipped by pattern. A form not seen in the data may still be read as a value.

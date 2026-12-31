@@ -70,8 +70,12 @@ def test_a_gold_item_gains_at_the_position_of_its_first_chunk() -> None:
     assert ndcg_at_k([["x"], ["x"], ["a"]], {"a"}, 5) == pytest.approx(0.5)
 
 
-def test_the_ideal_of_ndcg_stops_at_k() -> None:
-    assert ndcg_at_k([["a"]], {"a", "b"}, 1) == 1.0
+def test_the_ideal_of_ndcg_holds_every_gold_item() -> None:
+    assert ndcg_at_k([["a"]], {"a", "b"}, 1) == pytest.approx(1 / (1 + 1 / math.log2(3)))
+    # one wide chunk with 6 of 10 gold items does not reach 1
+    gold = {str(n) for n in range(10)}
+    assert ndcg_at_k([[str(n) for n in range(6)]], gold, 5) < 1.0
+    assert ndcg_at_k([sorted(gold)], gold, 5) == 1.0
 
 
 def test_ndcg_of_a_chunk_with_several_gold_items_needs_no_cap() -> None:
@@ -318,3 +322,17 @@ def test_the_date_after_a_norm_number_is_part_of_its_name(mention: str) -> None:
 )
 def test_values_around_a_dated_norm_survive(text: str, expected: set[tuple[str, str]]) -> None:
     assert extract_values(text) == expected
+
+
+@pytest.mark.parametrize(
+    "mention",
+    [
+        "recibo nº 5, de 10/03/2024",
+        "processo nº 10.480, de 5 de maio de 2024",
+        "parcela nº 3, de 31/05/2024",
+        "Nota fiscal nº 123, de 10 de março de 2024",
+        "contrato n. 7, de 10/03/2024",
+    ],
+)
+def test_the_date_of_a_numbered_thing_that_is_not_a_norm_is_a_value(mention: str) -> None:
+    assert {kind for kind, _ in extract_values(mention)} == {"date"}
