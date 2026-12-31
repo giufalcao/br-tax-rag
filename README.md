@@ -21,15 +21,7 @@ So the first question I had to answer was how I would know a change made the sys
 3. Classify the wrong answers with an error taxonomy, and read a sample by hand.
 4. Write the hypothesis, change one thing, measure, then keep it or undo it, with the cost.
 
-```mermaid
-flowchart LR
-    A[Simple baseline] --> B[Classify errors]
-    B --> C[Read a sample by hand]
-    C --> D[Write the hypothesis]
-    D --> E[Change one thing]
-    E --> F{Worth the cost?}
-    F -- keep or undo --> B
-```
+![Improvement loop: baseline, classify errors, read a sample, write a hypothesis, change one thing, keep or undo, repeat](assets/improvement-loop.svg)
 
 ## Decisions and trade-offs
 

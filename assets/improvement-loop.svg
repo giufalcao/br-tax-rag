@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="210" viewBox="0 0 1200 210" role="img" aria-label="Improvement loop: simple baseline, classify the errors, read a sample by hand, write the hypothesis, change one thing, measure and keep or undo, then classify the errors again" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="16">
+<rect width="1200" height="210" rx="10" fill="#ffffff"/>
+<rect x="20" y="30" width="160" height="74" rx="10" fill="#f6f8fa" stroke="#57606a" stroke-width="1.5"/>
+<text x="100.0" y="63" text-anchor="middle" fill="#1f2328">Simple</text>
+<text x="100.0" y="83" text-anchor="middle" fill="#1f2328">baseline</text>
+<line x1="182" y1="67" x2="217" y2="67" stroke="#57606a" stroke-width="1.8"/>
+<rect x="220" y="30" width="160" height="74" rx="10" fill="#f6f8fa" stroke="#0969da" stroke-width="1.5"/>
+<text x="300.0" y="63" text-anchor="middle" fill="#1f2328">Classify</text>
+<text x="300.0" y="83" text-anchor="middle" fill="#1f2328">the errors</text>
+<line x1="382" y1="67" x2="417" y2="67" stroke="#57606a" stroke-width="1.8"/>
+<rect x="420" y="30" width="160" height="74" rx="10" fill="#f6f8fa" stroke="#0969da" stroke-width="1.5"/>
+<text x="500.0" y="63" text-anchor="middle" fill="#1f2328">Read a</text>
+<text x="500.0" y="83" text-anchor="middle" fill="#1f2328">sample by hand</text>
+<line x1="582" y1="67" x2="617" y2="67" stroke="#57606a" stroke-width="1.8"/>
+<rect x="620" y="30" width="160" height="74" rx="10" fill="#f6f8fa" stroke="#0969da" stroke-width="1.5"/>
+<text x="700.0" y="63" text-anchor="middle" fill="#1f2328">Write the</text>
+<text x="700.0" y="83" text-anchor="middle" fill="#1f2328">hypothesis</text>
+<line x1="782" y1="67" x2="817" y2="67" stroke="#57606a" stroke-width="1.8"/>
+<rect x="820" y="30" width="160" height="74" rx="10" fill="#f6f8fa" stroke="#0969da" stroke-width="1.5"/>
+<text x="900.0" y="63" text-anchor="middle" fill="#1f2328">Change</text>
+<text x="900.0" y="83" text-anchor="middle" fill="#1f2328">one thing</text>
+<line x1="982" y1="67" x2="1017" y2="67" stroke="#57606a" stroke-width="1.8"/>
+<rect x="1020" y="30" width="160" height="74" rx="10" fill="#f6f8fa" stroke="#0969da" stroke-width="1.5"/>
+<text x="1100.0" y="63" text-anchor="middle" fill="#1f2328">Measure:</text>
+<text x="1100.0" y="83" text-anchor="middle" fill="#1f2328">keep or undo</text>
+<path d="M1100.0,106 V170 H300.0 V109" fill="none" stroke="#57606a" stroke-width="1.8"/>
+<text x="700.0" y="192" text-anchor="middle" fill="#57606a" font-size="14">repeat while there is an error worth fixing</text><polygon points="219,67 209,62 209,72" fill="#57606a"/>
+<polygon points="419,67 409,62 409,72" fill="#57606a"/>
+<polygon points="619,67 609,62 609,72" fill="#57606a"/>
+<polygon points="819,67 809,62 809,72" fill="#57606a"/>
+<polygon points="1019,67 1009,62 1009,72" fill="#57606a"/>
+<polygon points="300,105 295,116 305,116" fill="#57606a"/></svg>
