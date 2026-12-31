@@ -1,0 +1,35 @@
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+from br_tax_rag.download import HashMismatch, download
+
+
+def manifest(tmp_path: Path, content: bytes, sha: str | None = None) -> Path:
+    source = tmp_path / "remote"
+    source.mkdir(exist_ok=True)
+    (source / "a.json").write_bytes(content)
+    path = tmp_path / "data.json"
+    digest = sha or hashlib.sha256(content).hexdigest()
+    path.write_text(json.dumps({"base_url": source.as_uri(), "files": {"a.json": digest}}))
+    return path
+
+
+def test_downloads_and_verifies(tmp_path: Path) -> None:
+    fetched = download(manifest(tmp_path, b"[1]"), tmp_path / "raw")
+    assert fetched == ["a.json"]
+    assert (tmp_path / "raw" / "a.json").read_bytes() == b"[1]"
+
+
+def test_second_run_fetches_nothing(tmp_path: Path) -> None:
+    config = manifest(tmp_path, b"[1]")
+    download(config, tmp_path / "raw")
+    assert download(config, tmp_path / "raw") == []
+
+
+def test_wrong_hash_is_rejected_and_leaves_no_file(tmp_path: Path) -> None:
+    with pytest.raises(HashMismatch):
+        download(manifest(tmp_path, b"[1]", sha="0" * 64), tmp_path / "raw")
+    assert not (tmp_path / "raw" / "a.json").exists()
