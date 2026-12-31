@@ -1,24 +1,55 @@
-"""Command line: download, split, index, retrieve, evaluate."""
+"""Command line: download, split, index, retrieve, estimate, answer, evaluate."""
 
 import argparse
 import json
 import logging
 import sys
 import time
+from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 
 from br_tax_rag.chunking import build_chunks, leaks
-from br_tax_rag.data import DataFormatError, Dataset, load_dataset, load_split
+from br_tax_rag.data import DataFormatError, Dataset, Question, load_dataset, load_split
 from br_tax_rag.download import HashMismatch, download
 from br_tax_rag.embed import BgeM3, MissingExtra, load_embedder
+from br_tax_rag.generate import build_request, predict
 from br_tax_rag.index import Index, InvalidIndex
-from br_tax_rag.predictions import InvalidPredictions, load_predictions
+from br_tax_rag.llm import (
+    CAP_USD,
+    MODEL,
+    Budget,
+    CachedLlm,
+    FakeLlm,
+    Llm,
+    LlmError,
+    OpenAILlm,
+    Request,
+    Usage,
+    cost_usd,
+    read_spent,
+    worst_case_usd,
+)
+from br_tax_rag.predictions import (
+    InvalidPredictions,
+    Prediction,
+    Retrieved,
+    load_predictions,
+)
 from br_tax_rag.report import MissingPredictions, evaluate, summary
-from br_tax_rag.retrieve import retrieve
+from br_tax_rag.retrieve import retrieve, search
 from br_tax_rag.split import make_split
 
 SEED = 2024
 EMBEDDERS = {"bge-m3": BgeM3.name, "fake": "fake"}
+MODELS: dict[str, Callable[[], Llm]] = {MODEL: OpenAILlm, "fake": FakeLlm}
+MODES = ("closed-book", "rag")
+CACHE = Path("data/llm-cache")
+# Invented spending of the fake model never counts against the real cap.
+LEDGERS = {MODEL: Path("data/spend.json"), "fake": Path("data/spend-fake.json")}
+# Guesses for the estimate, used until a reply was measured.
+_TOKENS_PER_CHARACTER = 1 / 3.5
+_OUTPUT_TOKENS = 1000
 
 
 logger = logging.getLogger("br_tax_rag")
@@ -31,6 +62,7 @@ STOPS = (
     DataFormatError,
     InvalidIndex,
     InvalidPredictions,
+    LlmError,
     MissingExtra,
     MissingPredictions,
 )
@@ -56,7 +88,7 @@ def main(argv: list[str] | None = None) -> None:
 def _parse(argv: list[str] | None) -> tuple[argparse.Namespace, argparse.ArgumentParser]:
     parser = argparse.ArgumentParser(prog="br-tax-rag")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("download", "split", "index", "retrieve", "evaluate"):
+    for name in ("download", "split", "index", "retrieve", "estimate", "answer", "evaluate"):
         command = commands.add_parser(name)
         command.add_argument("--data", type=Path, default=Path("data/raw"))
         command.add_argument("--split-file", type=Path, default=Path("configs/split.json"))
@@ -65,7 +97,7 @@ def _parse(argv: list[str] | None) -> tuple[argparse.Namespace, argparse.Argumen
             command.add_argument(
                 "--include-optional", action="store_true", help="also fetch the CARF decisions"
             )
-        if name in ("index", "retrieve"):
+        if name in ("index", "retrieve", "estimate", "answer"):
             command.add_argument("--index", type=Path, default=Path("data/index"))
         if name == "index":
             command.add_argument("--embedder", choices=EMBEDDERS, default="bge-m3")
@@ -73,7 +105,15 @@ def _parse(argv: list[str] | None) -> tuple[argparse.Namespace, argparse.Argumen
             command.add_argument("--out", type=Path, help="default: data/predictions-SPLIT.jsonl")
         if name == "evaluate":
             command.add_argument("predictions", type=Path)
-        if name in ("retrieve", "evaluate"):
+        if name in ("estimate", "answer"):
+            command.add_argument("--model", choices=MODELS, default=MODEL)
+            command.add_argument("--mode", choices=MODES, required=name == "answer")
+        if name == "answer":
+            command.add_argument("--limit", type=int, help="only the first N questions")
+            command.add_argument(
+                "--out", type=Path, help="default: data/predictions-MODE-SPLIT.jsonl"
+            )
+        if name in ("retrieve", "estimate", "answer", "evaluate"):
             command.add_argument("--split", choices=("dev", "test"), default="dev")
             command.add_argument(
                 "--milestone",
@@ -111,6 +151,14 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     split = load_split(args.split_file)
     if args.command == "retrieve":
         _retrieve(args, dataset, split[args.split])
+        return
+    if args.command == "estimate":
+        _estimate(args, dataset, split[args.split])
+        return
+    if args.command == "answer":
+        if args.limit is not None and args.limit < 1:
+            parser.error("--limit must be at least 1")
+        _answer(args, dataset, split[args.split])
         return
     predictions = load_predictions(args.predictions, {q.id for q in dataset.questions})
     other = "test" if args.split == "dev" else "dev"
@@ -154,3 +202,122 @@ def _retrieve(args: argparse.Namespace, dataset: Dataset, ids: list[str]) -> Non
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("".join(row.model_dump_json() + "\n" for row in rows), encoding="utf-8")
     print(f"{len(rows)} questions of the {args.split} split written to {out}")
+
+
+def _requests(
+    args: argparse.Namespace, mode: str, questions: list[Question]
+) -> list[tuple[Question, list[Retrieved], Request]]:
+    if mode == "closed-book":
+        return [(q, [], build_request(q, None)) for q in questions]
+    index = Index.load(args.index)
+    found = search(index, questions, load_embedder(index.embedder))
+    return [
+        (q, row.retrieved, build_request(q, context))
+        for q, (row, context) in zip(questions, found, strict=True)
+    ]
+
+
+def _questions(dataset: Dataset, ids: list[str]) -> list[Question]:
+    wanted = set(ids)
+    return sorted((q for q in dataset.questions if q.id in wanted), key=lambda q: q.id)
+
+
+def _estimate(args: argparse.Namespace, dataset: Dataset, ids: list[str]) -> None:
+    """What answering would cost. It calls no model and spends nothing."""
+    cache = CachedLlm(MODELS[args.model](), CACHE, budget=None)
+    questions = _questions(dataset, ids)
+    lines = ["| mode | calls | cached | expected US$ | worst case US$ |", "|---" * 5 + "|"]
+    notes = []
+    total = 0.0
+    for mode in [args.mode] if args.mode else MODES:
+        requests = [request for _, _, request in _requests(args, mode, questions)]
+        seen = [(r, reply) for r in requests if (reply := cache.peek(r))]
+        missing = [r for r in requests if not cache.peek(r)]
+        per_character, output = _TOKENS_PER_CHARACTER, _OUTPUT_TOKENS
+        if seen:
+            characters = sum(len(r.instructions + r.input) for r, _ in seen)
+            per_character = sum(reply.usage.input_tokens for _, reply in seen) / characters
+            output = round(sum(reply.usage.output_tokens for _, reply in seen) / len(seen))
+            notes.append(f"{mode}: measured on {len(seen)} reply(ies), {output} output tokens each")
+        else:
+            notes.append(
+                f"{mode}: not measured yet, assuming {output} output tokens and "
+                f"{1 / per_character:g} characters per token"
+            )
+        expected = sum(
+            cost_usd(
+                Usage(
+                    input_tokens=round(len(r.instructions + r.input) * per_character),
+                    output_tokens=output,
+                )
+            )
+            for r in missing
+        )
+        total += expected
+        worst = sum(worst_case_usd(r) for r in missing)
+        lines.append(f"| {mode} | {len(requests)} | {len(seen)} | {expected:.4f} | {worst:.4f} |")
+    print(
+        "\n".join(
+            [
+                f"model {args.model}, {args.split} split",
+                *lines,
+                *notes,
+                f"expected US$ {total:.4f}; "
+                f"spent so far US$ {read_spent(LEDGERS[args.model]):.4f}, cap US$ {CAP_USD:g}",
+            ]
+        )
+    )
+
+
+def _answer(args: argparse.Namespace, dataset: Dataset, ids: list[str]) -> None:
+    # The libraries of the API log requests when the root logger is verbose.
+    for name in ("openai", "httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+    questions = _questions(dataset, ids)[: args.limit]
+    requests = _requests(args, args.mode, questions)
+    out = args.out or Path(f"data/predictions-{args.mode}-{args.split}.jsonl")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    budget = Budget(LEDGERS[args.model])
+    llm: Llm = MODELS[args.model]()
+    cache = CachedLlm(llm, CACHE, budget)
+    rows: list[Prediction] = []
+    failures: Counter[str] = Counter()
+    hits = 0
+    try:
+        # One row at a time: what was paid for is on disk even if the run stops.
+        with out.open("w", encoding="utf-8") as handle:
+            for question, retrieved, request in requests:
+                reply, cached = cache.ask(request)
+                row, failure = predict(question, retrieved, reply)
+                handle.write(row.model_dump_json() + "\n")
+                handle.flush()
+                rows.append(row)
+                hits += cached
+                if failure:
+                    failures[failure] += 1
+                    logger.warning("question %s: %s reply, left empty", question.id, failure)
+    finally:
+        budget.close()
+        _print_spending(args, out, rows, hits, failures, budget.spent)
+
+
+def _print_spending(
+    args: argparse.Namespace,
+    out: Path,
+    rows: list[Prediction],
+    hits: int,
+    failures: Counter[str],
+    spent: float,
+) -> None:
+    total = sum(r.cost_usd for r in rows)
+    failed = ", ".join(f"{kind} {n}" for kind, n in sorted(failures.items())) or "none"
+    print(
+        f"{len(rows)} answers ({args.mode}, {args.split}) written to {out}: "
+        f"{len(rows) - hits} calls, {hits} from cache\n"
+        f"tokens: input {sum(r.input_tokens for r in rows)}, "
+        f"output {sum(r.output_tokens for r in rows)} "
+        f"(reasoning {sum(r.reasoning_tokens for r in rows)})\n"
+        f"cost of these answers US$ {total:.6f}, mean US$ {total / max(len(rows), 1):.6f}; "
+        f"spent so far US$ {spent:.6f} of {CAP_USD:g}\n"
+        f"failed: {failed}"
+    )

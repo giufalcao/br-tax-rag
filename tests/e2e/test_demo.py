@@ -27,4 +27,8 @@ def test_demo_runs_the_command_end_to_end_and_shows_right_and_wrong_answers(
     ):
         assert f"| {category} |" in out
     assert "| doc_recall@5 |" in out and "| rouge_l |" in out
+    # The base system, with the fake embedder and the fake model: no network, no key.
+    for command in ("br-tax-rag index", "br-tax-rag estimate", "br-tax-rag answer"):
+        assert f"$ {command}" in out
+    assert "answers (rag, dev) written to" in out
     assert not list(tmp_path.iterdir())  # it works in its own temporary directory

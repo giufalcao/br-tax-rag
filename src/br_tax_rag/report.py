@@ -229,6 +229,7 @@ def evaluate(
             "latency_p95_ms": _percentile(latencies, 0.95),
             "input_tokens": sum(p.input_tokens for p in used),
             "output_tokens": sum(p.output_tokens for p in used),
+            "reasoning_tokens": sum(p.reasoning_tokens for p in used),
         },
         "per_question": rows,
     }

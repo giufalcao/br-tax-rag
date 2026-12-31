@@ -11,6 +11,9 @@ dependencies = [
 
 [project.optional-dependencies]
 embed = ["sentence-transformers", "torch>=2.6"]
+api = [
+    "openai>=3.77.0",
+]
 
 [project.scripts]
 br-tax-rag = "br_tax_rag.cli:main"
@@ -40,6 +43,6 @@ files = ["src"]
 
 # Optional libraries: the check must say the same with or without them installed.
 [[tool.mypy.overrides]]
-module = ["huggingface_hub", "sentence_transformers", "torch"]
+module = ["huggingface_hub", "openai", "sentence_transformers", "torch"]
 ignore_missing_imports = true
 follow_imports = "skip"

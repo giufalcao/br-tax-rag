@@ -1,7 +1,8 @@
 """The whole flow through the real command, on invented data.
 
 Every law, question and answer here is made up. It works in a temporary directory: it publishes
-the files as file:// URLs, then downloads, splits and evaluates them. No network, no model.
+the files as file:// URLs, then downloads, splits and evaluates them.
+Then it runs the base system with fake components. No network, no model.
 """
 
 import hashlib
@@ -168,6 +169,12 @@ def main() -> None:
         (workdir / "predictions.jsonl").write_text("\n".join(rows) + "\n", encoding="utf-8")
 
         run(command, workdir, "evaluate", "predictions.jsonl", "--split", "dev")
+
+        print("\nThe base system, with a fake embedder and a fake model: no network, no key.")
+        run(command, workdir, "index", "--embedder", "fake")
+        run(command, workdir, "estimate", "--model", "fake")
+        run(command, workdir, "answer", "--mode", "rag", "--model", "fake")
+        run(command, workdir, "evaluate", "data/predictions-rag-dev.jsonl", "--split", "dev")
 
 
 if __name__ == "__main__":

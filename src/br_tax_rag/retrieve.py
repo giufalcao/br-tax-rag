@@ -1,5 +1,6 @@
 """Search only: what each question gets back from the index, with no answer yet."""
 
+from br_tax_rag.chunking import Chunk
 from br_tax_rag.data import Question
 from br_tax_rag.embed import Embedder
 from br_tax_rag.index import Index
@@ -9,13 +10,19 @@ LAWS = 20  # the document metrics go up to 20 distinct laws
 IN_CONTEXT = 5  # chunks the model reads
 
 
-def retrieve(index: Index, questions: list[Question], embedder: Embedder) -> list[Prediction]:
+def search(
+    index: Index, questions: list[Question], embedder: Embedder
+) -> list[tuple[Prediction, list[Chunk]]]:
+    """For each question: the row with no answer yet, and the chunks the model would read."""
     queries = embedder.encode([q.text for q in questions])
-    predictions = []
+    results = []
     for question, query in zip(questions, queries, strict=True):
         found: list[Retrieved] = []
+        context: list[Chunk] = []
         laws: set[str] = set()
         for chunk, score in index.search(query):
+            if len(context) < IN_CONTEXT:
+                context.append(chunk)
             found.append(
                 Retrieved(
                     doc_id=chunk.doc_id,
@@ -27,7 +34,10 @@ def retrieve(index: Index, questions: list[Question], embedder: Embedder) -> lis
             laws.add(chunk.doc_id)
             if len(laws) == LAWS:
                 break
-        predictions.append(
-            Prediction(question_id=question.id, retrieved=found, answer="", citations=[])
-        )
-    return predictions
+        row = Prediction(question_id=question.id, retrieved=found, answer="", citations=[])
+        results.append((row, context))
+    return results
+
+
+def retrieve(index: Index, questions: list[Question], embedder: Embedder) -> list[Prediction]:
+    return [row for row, _ in search(index, questions, embedder)]

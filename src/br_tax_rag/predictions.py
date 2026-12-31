@@ -30,6 +30,7 @@ class Prediction(_Strict):
     citations: list[Citation]
     input_tokens: NonNegativeInt = 0
     output_tokens: NonNegativeInt = 0
+    reasoning_tokens: NonNegativeInt = 0  # part of the output tokens
     cost_usd: NonNegativeFloat = 0
     latency_ms: NonNegativeFloat = 0
 
