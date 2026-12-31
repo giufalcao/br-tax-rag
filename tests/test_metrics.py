@@ -50,6 +50,7 @@ def test_different_values_differ() -> None:
         "Instrução Normativa SRF\nnº 208, de 27 de setembro de 2002",
         "Ato Declaratório PGFN nº 5, de 16  de novembro de 2006",
         "Resolução CGSN nº 140, de 22 de\nmaio de 2018",
+        "Emenda Constitucional nº 45, de 30 de dezembro de\n2004",
     ],
 )
 def test_law_dates_are_ignored_across_line_breaks(mention: str) -> None:
