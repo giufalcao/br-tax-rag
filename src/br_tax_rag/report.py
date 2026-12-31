@@ -139,13 +139,9 @@ def evaluate(
             "laws": "none" if not count else "one" if count == 1 else "several",
             "values": "with" if extract_values(question.answer) else "without",
             "link": "linked" if question.id in linked else "independent",
-            "theme": question.theme,
         }
         for dimension, label in labels.items():
             groups.setdefault(dimension, {}).setdefault(label, []).append(row)
-    # Themes with a handful of questions say nothing.
-    groups["theme"] = {k: v for k, v in groups.get("theme", {}).items() if len(v) >= 10}
-
     latencies = [p.latency_ms for p in used]
     total = sum(p.cost_usd for p in used)
     return {

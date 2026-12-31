@@ -10,7 +10,7 @@ _NUMBER = r"\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?"
 _LAW = re.compile(
     r"\b(?:lei|decreto|instrução\s+normativa|medida\s+provisória|portaria|parecer|ato|solução"
     r"|resolução)"
-    r"[^,;.]{0,60}?n[º°o.]*\s*[\d./]+\d(?:,?\s*de\s+\d{1,2}º?\s+de\s+\w+\s+de\s+\d{4})?",
+    r"[^,;.]{0,60}?n[º°o.]*\s*\d[\d./]*(?:,?\s*de\s+\d{1,2}º?\s+de\s+\w+\s+de\s+\d{4})?",
     re.IGNORECASE,
 )
 _MONEY = re.compile(rf"R\$\s*({_NUMBER})(?:\s+(mil|milhão|milhões))?", re.IGNORECASE)
