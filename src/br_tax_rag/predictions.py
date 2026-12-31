@@ -1,0 +1,53 @@
+"""The contract between any system and the evaluation: one JSON line per question."""
+
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, NonNegativeFloat, NonNegativeInt, ValidationError
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class Retrieved(_Strict):
+    doc_id: str
+    article: str | None = None
+    score: float
+    in_context: bool
+
+
+class Citation(_Strict):
+    doc_id: str
+    article: str | None = None
+
+
+class Prediction(_Strict):
+    question_id: str
+    retrieved: list[Retrieved]  # in rank order
+    answer: str
+    citations: list[Citation]
+    input_tokens: NonNegativeInt = 0
+    output_tokens: NonNegativeInt = 0
+    cost_usd: NonNegativeFloat = 0
+    latency_ms: NonNegativeFloat = 0
+
+
+class InvalidPredictions(ValueError):
+    pass
+
+
+def load_predictions(path: Path, known_ids: set[str]) -> dict[str, Prediction]:
+    rows: dict[str, Prediction] = {}
+    for number, line in enumerate(path.read_text().splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            row = Prediction.model_validate_json(line)
+        except ValidationError as error:
+            raise InvalidPredictions(f"line {number}: {error}") from error
+        if row.question_id in rows:
+            raise InvalidPredictions(f"line {number}: duplicate question {row.question_id}")
+        if row.question_id not in known_ids:
+            raise InvalidPredictions(f"line {number}: unknown question {row.question_id}")
+        rows[row.question_id] = row
+    return rows
