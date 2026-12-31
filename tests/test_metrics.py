@@ -63,9 +63,9 @@ def test_order_inside_a_chunk_changes_nothing(chunks: list[list[str]], gold: set
 def test_a_gold_item_gains_at_the_position_of_its_first_chunk() -> None:
     assert ndcg_at_k([["x", "y", "a"]], {"a"}, 5) == 1.0
     assert ndcg_at_k([["x"], ["y", "a"], ["a"]], {"a"}, 5) == pytest.approx(1 / math.log2(3))
-    # both in the second chunk: 2 / log2(3) over an ideal of 1 + 1 / log2(3)
+    # two gold items in the second chunk take positions 2 and 3
     both = ndcg_at_k([["x"], ["a", "b"]], {"a", "b"}, 5)
-    assert both == pytest.approx((2 / math.log2(3)) / (1 + 1 / math.log2(3)))
+    assert both == pytest.approx((1 / math.log2(3) + 1 / 2) / (1 + 1 / math.log2(3)))
     # a repeated chunk holds its position, as for the reciprocal rank
     assert ndcg_at_k([["x"], ["x"], ["a"]], {"a"}, 5) == pytest.approx(0.5)
 
@@ -74,9 +74,13 @@ def test_the_ideal_of_ndcg_stops_at_k() -> None:
     assert ndcg_at_k([["a"]], {"a", "b"}, 1) == 1.0
 
 
-def test_ndcg_is_capped_at_one() -> None:
-    # three gold items in the first chunk gain 3, the ideal of one each in three gains 2.13
-    assert ndcg_at_k([["a", "b", "c"]], {"a", "b", "c"}, 5) == 1.0
+def test_ndcg_of_a_chunk_with_several_gold_items_needs_no_cap() -> None:
+    gold = {"a", "b", "c"}
+    assert ndcg_at_k([["a", "b", "c"]], gold, 5) == 1.0
+    # a wrong chunk in front of it is a worse ranking, not a tie
+    assert ndcg_at_k([["x"], ["a", "b", "c"]], gold, 5) < 1.0
+    # nor does a partial answer reach 1
+    assert ndcg_at_k([["a", "b", "c"]], gold | {"d"}, 5) < 1.0
 
 
 def test_one_chunk_with_every_gold_item_scores_one() -> None:

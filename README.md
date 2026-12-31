@@ -17,7 +17,7 @@ Any system writes one JSON line per question (retrieved passages, answer, citati
 
 The cut at k is the first k retrieved passages. recall@k is what they cover, precision@k is the share of them with at least one gold law or article.
 
-For nDCG, each gold law or article counts at the position of the first passage that has it. The order of the list inside a passage changes nothing, and a passage with a wide list is not penalised. The value is capped at 1, because several gold items in one high passage add up to more than the ideal, which counts one per position. The report shows the mean number of articles per retrieved passage: read it before comparing systems that split the laws differently.
+For nDCG, a passage takes one position for each gold law or article it brings for the first time, and one position if it brings none. The order of the list inside a passage changes nothing, and a passage with a wide list is not penalised. The report shows the mean number of articles per retrieved passage: read it before comparing systems that split the laws differently.
 
 The report also shows `rouge_l` and `bleu`, the word overlap with the reference answer. They are there for reference only and are not a quality score.
 

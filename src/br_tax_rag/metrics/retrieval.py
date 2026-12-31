@@ -39,16 +39,18 @@ def reciprocal_rank[T: Hashable](chunks: Sequence[Collection[T]], gold: Abstract
 
 
 def ndcg_at_k[T: Hashable](chunks: Sequence[Collection[T]], gold: AbstractSet[T], k: int) -> float:
-    """Binary nDCG: each gold item gains at the position of the first chunk that has it.
+    """Binary nDCG over the first k chunks, where a chunk takes one position per new gold item.
 
-    A chunk is retrieved whole, so its items share its position and their order says nothing.
+    A chunk with no new gold item takes one position. A chunk is retrieved whole, so the order
+    of its list says nothing and its other items do not count against it.
     """
-    first: dict[T, int] = {}
-    for position, chunk in enumerate(chunks[:k], start=1):
-        for item in chunk:
-            if item in gold:
-                first.setdefault(item, position)
-    found = sum(1 / math.log2(position + 1) for position in first.values())
-    best = sum(1 / math.log2(i + 1) for i in range(1, min(len(gold), k) + 1))
-    # Several gold items can share a high position and add up to more than the ideal.
-    return min(1.0, found / best)
+    seen: set[T] = set()
+    position = 1
+    found = 0.0
+    for chunk in chunks[:k]:
+        new = {item for item in chunk if item in gold} - seen
+        seen |= new
+        found += sum(1 / math.log2(position + i + 1) for i in range(len(new)))
+        position += max(1, len(new))
+    ideal = min(len(gold), max(k, position - 1))
+    return found / sum(1 / math.log2(i + 1) for i in range(1, ideal + 1))
