@@ -2,7 +2,28 @@
 
 A retrieval-augmented system for questions about Brazilian personal income tax, built evaluation first. The data is [BR-TaxQA-R](https://huggingface.co/datasets/unicamp-dl/BR-TaxQA-R): 715 questions with reference answers and the legal sources behind them.
 
-**There is no RAG system yet, and no results.** What exists is the deterministic evaluation that every version of the system will be measured with. Nothing here is tax advice.
+I built the evaluation before the system, so every change can be measured the same way. Nothing here is tax advice.
+
+## Status
+
+| Step | State |
+|---|---|
+| Deterministic evaluation | done |
+| Baseline: simple search, then answers with citations | in progress |
+| Improvements, one at a time | not started |
+| LLM judge, calibrated against human labels | later, if rules miss too much |
+
+**There are no results yet.** This section changes when the baseline is measured.
+
+## How the system will grow
+
+1. Start simple: fixed-size passages, local embeddings, one model answering with citations.
+2. Measure search before paying for any answer.
+3. Measure the baseline on the test split once.
+4. Classify the wrong answers with an error taxonomy and read a sample by hand.
+5. Write down the hypothesis, change one thing, measure, keep it or undo it, with the cost.
+
+Targets for the development split, written before the baseline: document recall@5 of 0.80, document recall@20 of 0.90, article recall@5 of 0.70 and document MRR of 0.70.
 
 ## What the evaluation measures
 
@@ -78,11 +99,6 @@ Use `--closed-book` only for a system without search. It leaves the search metri
 - Law references written without the year can be ambiguous and stay unresolved.
 
 More limits, and the plan, are in [docs/design/fase1-plano.md](docs/design/fase1-plano.md) (in Portuguese).
-
-## Next
-
-1. An LLM judge as support, calibrated against human labels.
-2. A closed-book run and a first RAG, then one improvement at a time.
 
 ## Data
 
