@@ -41,3 +41,16 @@ def test_law_dates_and_numbers_are_not_values() -> None:
 def test_different_values_differ() -> None:
     assert extract_values("R$ 100,00") != extract_values("R$ 100,50")
     assert extract_values("2 meses") != extract_values("2 anos")
+
+
+@pytest.mark.parametrize(
+    "mention",
+    [
+        "Instrução\nNormativa SRF nº 81, de 11 de outubro de 2001",
+        "Instrução Normativa SRF\nnº 208, de 27 de setembro de 2002",
+        "Ato Declaratório PGFN nº 5, de 16  de novembro de 2006",
+        "Resolução CGSN nº 140, de 22 de\nmaio de 2018",
+    ],
+)
+def test_law_dates_are_ignored_across_line_breaks(mention: str) -> None:
+    assert extract_values(mention) == set()
