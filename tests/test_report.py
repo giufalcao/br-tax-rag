@@ -348,3 +348,9 @@ def test_document_metrics_do_not_depend_on_how_laws_are_cut_into_chunks() -> Non
 
     assert scores(1) == scores(7)
     assert scores(7)["doc_recall@5"] == 1.0
+
+
+def test_report_and_summary_show_how_many_distinct_laws_were_retrieved() -> None:
+    report = score([chunk("Lei nº 2"), chunk("Lei nº 2"), chunk("Lei nº 1", "8")])
+    assert report["mean_laws_retrieved"] == 2.0
+    assert "mean distinct laws retrieved: 2.0" in summary(report)

@@ -30,11 +30,13 @@ _LAW = re.compile(
     re.IGNORECASE,
 )
 # Numbered and dated, but not a norm: the date after these is a value.
-_NOT_A_NORM = re.compile(
-    r"\b(?:recibo|processo|parcela|nota\s+fiscal|contrato|cheque|boleto|fatura|protocolo|guia"
-    r"|darf|apólice|matrícula|escritura|auto\s+de\s+infração)\s*$",
-    re.IGNORECASE,
+_NON_NORMS = (
+    r"recibos?|processos?|parcelas?|notas?\s+fiscais?|nota\s+fiscal|contratos?|cheques?|boletos?"
+    r"|faturas?|protocolos?|guias?|darfs?|apólices?|matrículas?|escrituras?|autos?\s+de\s+infração"
 )
+# Up to two qualifying words ("contrato de locação nº 7"), none of them the name of a norm.
+_QUALIFIER = r"(?:\s+(?!(?:lei|decreto|portaria|resolução|instrução)\b)\w+){0,2}"
+_NOT_A_NORM = re.compile(rf"\b(?:{_NON_NORMS}){_QUALIFIER}\s*$", re.IGNORECASE)
 _MONEY = re.compile(
     rf"R\$\s*({_NUMBER})(?:\s+(milhão|milhões|bilhão|bilhões|mil)\b)?", re.IGNORECASE
 )
@@ -62,7 +64,10 @@ def _number(text: str) -> float:
 
 
 def _drop_norm(match: re.Match[str]) -> str:
-    before = match.string[max(0, match.start() - 40) : match.start()]
+    # The noun sits before the number, also when the match begins at an earlier norm word.
+    number = re.search(rf"\b{_ORDINAL}\s*\d", match.group(), re.IGNORECASE)
+    end = match.start() + (number.start() if number else 0)
+    before = match.string[max(0, end - 60) : end]
     return match.group() if _NOT_A_NORM.search(before) else " "
 
 

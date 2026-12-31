@@ -138,6 +138,16 @@ def _mean_articles(used: list[Prediction]) -> float | None:
     return round(sum(widths) / len(widths), 4) if widths else None
 
 
+def _mean_laws(used: list[Prediction], resolver: LawResolver) -> float | None:
+    """A list too short to reach k distinct laws lowers the document scores at that k."""
+    counts = [
+        len({resolver.resolve(c.doc_id) or c.doc_id for c in prediction.retrieved})
+        for prediction in used
+        if prediction.retrieved
+    ]
+    return round(sum(counts) / len(counts), 4) if counts else None
+
+
 def _percentile(values: list[float], share: float) -> float:
     ordered = sorted(values)
     return ordered[math.ceil(share * len(ordered)) - 1] if ordered else 0.0  # nearest rank
@@ -201,6 +211,7 @@ def evaluate(
         "excluded_without_reference": sum(not q.gold_docs for q in questions),
         "excluded_without_article_reference": sum(not q.gold_articles for q in questions),
         "mean_articles_per_chunk": _mean_articles(used),
+        "mean_laws_retrieved": _mean_laws(used, resolver),
         "metrics": _means(rows, names),
         "funnel": funnel,
         "errors": {e: {"primary": primary[e], "any": every[e]} for e in sorted(every)},
@@ -241,6 +252,8 @@ def summary(report: dict[str, Any]) -> str:
     ]
     width = report["mean_articles_per_chunk"]
     widths = [] if width is None else [f"mean articles per retrieved chunk: {width}"]
+    laws = report["mean_laws_retrieved"]
+    widths += [] if laws is None else [f"mean distinct laws retrieved: {laws}"]
     lines = [
         f"mode: {report['mode']}",
         f"{report['questions']} questions, "

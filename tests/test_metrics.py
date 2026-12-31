@@ -336,3 +336,35 @@ def test_values_around_a_dated_norm_survive(text: str, expected: set[tuple[str, 
 )
 def test_the_date_of_a_numbered_thing_that_is_not_a_norm_is_a_value(mention: str) -> None:
     assert {kind for kind, _ in extract_values(mention)} == {"date"}
+
+
+@pytest.mark.parametrize(
+    "mention",
+    [
+        "recibo de pagamento nº 5, de 10/03/2024",
+        "contrato de locação nº 7, de 10/03/2024",
+        "processo administrativo nº 10.480, de 5 de maio de 2024",
+        "nota fiscal eletrônica nº 5, de 10/03/2024",
+        "recibos nºs 5 e 6, de 10/03/2024",
+        "A lei exige o recibo nº 5, de 10/03/2024",
+        "cheque nº 1, de 10/03/2024",
+        "boleto nº 2, de 10/03/2024",
+        "fatura nº 3, de 10/03/2024",
+        "protocolo nº 4, de 10/03/2024",
+        "guia nº 5, de 10/03/2024",
+    ],
+)
+def test_a_non_norm_keeps_its_date_with_words_before_the_number(mention: str) -> None:
+    assert {kind for kind, _ in extract_values(mention)} == {"date"}
+
+
+def test_a_norm_named_after_a_non_norm_still_hides_its_date() -> None:
+    assert extract_values("o contrato da Lei nº 9.250, de 26 de dezembro de 1995") == set()
+
+
+def test_each_new_gold_item_of_a_chunk_takes_a_position() -> None:
+    later = ndcg_at_k([["a", "b"], ["c"]], {"a", "b", "c"}, 5)
+    assert later == 1.0
+    assert ndcg_at_k([["a", "b"], ["x"], ["c"]], {"a", "b", "c"}, 5) == pytest.approx(
+        (1 + 1 / math.log2(3) + 1 / math.log2(5)) / (1 + 1 / math.log2(3) + 1 / 2)
+    )
