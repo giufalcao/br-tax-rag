@@ -126,6 +126,16 @@ def _means(rows: list[dict[str, Any]], names: list[str]) -> dict[str, dict[str, 
     return result
 
 
+def _mean_articles(used: list[Prediction]) -> float | None:
+    """How wide the labels are: over-wide ones raise recall without finding anything better."""
+    widths = [
+        len({n for article in chunk.articles for n in article_ids(article)})
+        for prediction in used
+        for chunk in prediction.retrieved
+    ]
+    return round(sum(widths) / len(widths), 4) if widths else None
+
+
 def _percentile(values: list[float], share: float) -> float:
     ordered = sorted(values)
     return ordered[math.ceil(share * len(ordered)) - 1] if ordered else 0.0  # nearest rank
@@ -188,6 +198,7 @@ def evaluate(
         "questions": len(rows),
         "excluded_without_reference": sum(not q.gold_docs for q in questions),
         "excluded_without_article_reference": sum(not q.gold_articles for q in questions),
+        "mean_articles_per_chunk": _mean_articles(used),
         "metrics": _means(rows, names),
         "funnel": funnel,
         "errors": {e: {"primary": primary[e], "any": every[e]} for e in sorted(every)},
@@ -226,11 +237,14 @@ def summary(report: dict[str, Any]) -> str:
         for dimension, labels in report["slices"].items()
         for label, group in labels.items()
     ]
+    width = report["mean_articles_per_chunk"]
+    widths = [] if width is None else [f"mean articles per retrieved chunk: {width}"]
     lines = [
         f"mode: {report['mode']}",
         f"{report['questions']} questions, "
         f"{report['excluded_without_reference']} without reference, "
         f"{report['excluded_without_article_reference']} without article reference",
+        *widths,
         "",
         "| metric | mean | n |",
         "|---|---|---|",

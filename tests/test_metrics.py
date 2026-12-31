@@ -1,3 +1,5 @@
+import math
+
 import pytest
 
 from br_tax_rag.metrics.citations import precision_recall_f1
@@ -39,6 +41,42 @@ def test_reciprocal_rank_counts_chunks() -> None:
     assert reciprocal_rank(CHUNKS, {"a", "b"}) == pytest.approx(1 / 3)
     assert reciprocal_rank([["a"], ["a"]], {"a"}) == 1.0
     assert reciprocal_rank([["z"], []], {"a"}) == 0.0
+
+
+@pytest.mark.parametrize(
+    ("chunks", "gold"),
+    [
+        ([["7", "8"]], {"8"}),
+        ([[str(n) for n in range(1, 41)]], {"40"}),
+        ([["g", "other"]], {"g"}),
+        ([["other", "other 2", "g"]], {"g"}),
+        ([["a", "x", "b"], ["y", "c"]], {"a", "b", "c"}),
+        ([["x"], ["y", "a"], [], ["b", "z"]], {"a", "b", "c"}),
+    ],
+)
+def test_order_inside_a_chunk_changes_nothing(chunks: list[list[str]], gold: set[str]) -> None:
+    backwards = [chunk[::-1] for chunk in chunks]
+    for k in (1, 5):
+        assert ndcg_at_k(chunks, gold, k) == ndcg_at_k(backwards, gold, k)
+
+
+def test_a_gold_item_gains_at_the_position_of_its_first_chunk() -> None:
+    assert ndcg_at_k([["x", "y", "a"]], {"a"}, 5) == 1.0
+    assert ndcg_at_k([["x"], ["y", "a"], ["a"]], {"a"}, 5) == pytest.approx(1 / math.log2(3))
+    # both in the second chunk: 2 / log2(3) over an ideal of 1 + 1 / log2(3)
+    both = ndcg_at_k([["x"], ["a", "b"]], {"a", "b"}, 5)
+    assert both == pytest.approx((2 / math.log2(3)) / (1 + 1 / math.log2(3)))
+    # a repeated chunk holds its position, as for the reciprocal rank
+    assert ndcg_at_k([["x"], ["x"], ["a"]], {"a"}, 5) == pytest.approx(0.5)
+
+
+def test_the_ideal_of_ndcg_stops_at_k() -> None:
+    assert ndcg_at_k([["a"]], {"a", "b"}, 1) == 1.0
+
+
+def test_ndcg_is_capped_at_one() -> None:
+    # three gold items in the first chunk gain 3, the ideal of one each in three gains 2.13
+    assert ndcg_at_k([["a", "b", "c"]], {"a", "b", "c"}, 5) == 1.0
 
 
 def test_one_chunk_with_every_gold_item_scores_one() -> None:
@@ -159,6 +197,11 @@ def test_values_between_a_law_word_and_a_number_survive(
     text: str, expected: tuple[str, str]
 ) -> None:
     assert extract_values(text) == {expected}
+
+
+def test_acronyms_of_norms_count_only_in_capitals() -> None:
+    text = "O check-in da parcela 5, de 10/03/2024, foi feito"
+    assert extract_values(text) == {("date", "2024-03-10")}
 
 
 def test_precision_and_recall_are_not_interchangeable() -> None:

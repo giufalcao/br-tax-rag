@@ -155,6 +155,9 @@ LAWS = Dataset(
 )
 
 
+NOTHING = Prediction(question_id="001", retrieved=[], answer="x", citations=[])
+
+
 def chunk(doc_id: str, article: str | None = None, in_context: bool = True) -> Retrieved:
     articles = [article] if article else []
     return Retrieved(doc_id=doc_id, articles=articles, score=1, in_context=in_context)
@@ -303,9 +306,7 @@ def test_a_chunk_covering_several_articles_is_scored_on_all() -> None:
     report = evaluate(dataset, {"001": prediction}, ids=["001"], other_ids=[])
     assert report["metrics"]["article_recall@5"]["mean"] == 1
     assert report["metrics"]["article_precision@5"]["mean"] == 1
-    # items 7, 8, 9: (1/log2(3) + 1/log2(4)) / (1 + 1/log2(3))
-    expected = (1 / math.log2(3) + 0.5) / (1 + 1 / math.log2(3))
-    assert report["metrics"]["article_ndcg@5"]["mean"] == round(expected, 4)
+    assert report["metrics"]["article_ndcg@5"]["mean"] == 1
 
 
 def test_overlap_with_the_reference_is_reported_as_reference_only() -> None:
@@ -313,3 +314,24 @@ def test_overlap_with_the_reference_is_reported_as_reference_only() -> None:
     assert report["metrics"]["rouge_l"] == {"mean": 1, "n": 2}
     assert report["metrics"]["bleu"] == {"mean": 1, "n": 2}
     assert "rouge_l and bleu: word overlap, for reference only" in summary(report)
+
+
+def test_each_ranking_metric_is_reported_under_its_own_name() -> None:
+    metrics = score([chunk("Lei nº 3"), chunk("Lei nº 1", "8"), chunk("Lei nº 4")])["metrics"]
+    means = {name: metrics[f"doc_{name}@5"]["mean"] for name in ("recall", "hit", "precision")}
+    assert means == {"recall": 0.5, "hit": 1.0, "precision": 0.3333}
+    expected = (1 / math.log2(3)) / (1 + 1 / math.log2(3))
+    assert metrics["doc_ndcg@5"]["mean"] == round(expected, 4)
+
+
+def test_report_and_summary_show_the_mean_number_of_articles_per_chunk() -> None:
+    wide = Retrieved(doc_id="Lei nº 1", articles=["1 a 4", "2"], score=1, in_context=True)
+    report = score([wide, chunk("Lei nº 2"), chunk("Lei nº 1", "8")])
+    assert report["mean_articles_per_chunk"] == round(5 / 3, 4)  # (4 + 0 + 1) / 3
+    assert "mean articles per retrieved chunk: 1.6667" in summary(report)
+
+
+def test_no_chunks_means_no_mean_of_articles() -> None:
+    report = evaluate(LAWS, {"001": NOTHING}, ids=["001"], other_ids=[], closed_book=True)
+    assert report["mean_articles_per_chunk"] is None
+    assert "articles per retrieved chunk" not in summary(report)
