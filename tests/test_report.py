@@ -1,4 +1,5 @@
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -27,8 +28,8 @@ DATASET = Dataset(
 PERFECT = {
     "001": Prediction(
         question_id="001",
-        retrieved=[Retrieved(doc_id="Lei nº 1", article="8º", score=1, in_context=True)],
-        answer="O limite é R$ 100.",
+        retrieved=[Retrieved(doc_id="Lei nº 1", articles=["8º"], score=1, in_context=True)],
+        answer="O limite é R$ 100,00.",
         citations=[Citation(doc_id="Lei 1", article="8")],
         cost_usd=0.5,
         latency_ms=10,
@@ -58,7 +59,7 @@ def test_empty_answers_score_zero_and_are_classified() -> None:
     report = evaluate(DATASET, empty, ids=["001", "002"], other_ids=[])
     assert report["metrics"]["doc_f1"]["mean"] == 0
     assert report["metrics"]["values_recall"]["mean"] == 0
-    assert "article_recall@5" not in report["metrics"]
+    assert report["metrics"]["article_recall@5"] == {"mean": 0, "n": 1}
     assert report["errors"] == {
         "generation.empty": {"primary": 1, "any": 2},
         "retrieval.doc_missed": {"primary": 1, "any": 1},
@@ -155,7 +156,8 @@ LAWS = Dataset(
 
 
 def chunk(doc_id: str, article: str | None = None, in_context: bool = True) -> Retrieved:
-    return Retrieved(doc_id=doc_id, article=article, score=1, in_context=in_context)
+    articles = [article] if article else []
+    return Retrieved(doc_id=doc_id, articles=articles, score=1, in_context=in_context)
 
 
 def score(
@@ -222,6 +224,7 @@ def test_unlabelled_chunks_keep_their_rank() -> None:
     metrics = score(ranked)["per_question"][0]["metrics"]
     assert metrics["article_recall@5"] == 0
     assert metrics["article_mrr"] == 0.1
+    assert metrics["article_ndcg@20"] == pytest.approx(1 / math.log2(11))
 
 
 def test_article_f1_compares_cited_articles() -> None:
@@ -278,3 +281,35 @@ def test_dataset_titles_name_the_documents() -> None:
     )
     report = evaluate(titled, {"001": prediction}, ids=["001"], other_ids=[])
     assert report["metrics"]["doc_f1"]["mean"] == 1
+
+
+def test_a_system_without_article_labels_scores_zero_by_article() -> None:
+    report = score([chunk("Lei nº 1"), chunk("Lei nº 2")])
+    for name in ("recall@5", "hit@5", "precision@5", "ndcg@5", "mrr"):
+        assert report["metrics"][f"article_{name}"] == {"mean": 0, "n": 1}
+        assert report["metrics"][f"doc_{name}"] == {"mean": 1, "n": 1}
+    assert report["funnel"]["article"] == {"passed": 0, "of": 1}
+    assert "retrieval.article_missed" in errors(report)
+
+
+def test_a_chunk_covering_several_articles_is_scored_on_all() -> None:
+    dataset = Dataset(
+        questions=[question("001", {"Lei nº 1"}, {("Lei nº 1", "8"), ("Lei nº 1", "9")}, "Sim.")],
+        documents={"Lei nº 1": "x"},
+        aliases={},
+    )
+    wide = Retrieved(doc_id="Lei nº 1", articles=["7 a 8", "9º"], score=1, in_context=True)
+    prediction = Prediction(question_id="001", retrieved=[wide], answer="Sim.", citations=[])
+    report = evaluate(dataset, {"001": prediction}, ids=["001"], other_ids=[])
+    assert report["metrics"]["article_recall@5"]["mean"] == 1
+    assert report["metrics"]["article_precision@5"]["mean"] == 1
+    # items 7, 8, 9: (1/log2(3) + 1/log2(4)) / (1 + 1/log2(3))
+    expected = (1 / math.log2(3) + 0.5) / (1 + 1 / math.log2(3))
+    assert report["metrics"]["article_ndcg@5"]["mean"] == round(expected, 4)
+
+
+def test_overlap_with_the_reference_is_reported_as_reference_only() -> None:
+    report = evaluate(DATASET, PERFECT, ids=["001", "002"], other_ids=[])
+    assert report["metrics"]["rouge_l"] == {"mean": 1, "n": 2}
+    assert report["metrics"]["bleu"] == {"mean": 1, "n": 2}
+    assert "rouge_l and bleu: word overlap, for reference only" in summary(report)

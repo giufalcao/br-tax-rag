@@ -67,7 +67,7 @@ def downloaded(workdir: Path) -> list[str]:
 def prediction(question_id: str) -> str:
     row = {
         "question_id": question_id,
-        "retrieved": [{"doc_id": LAW, "article": "8º", "score": 1.0, "in_context": True}],
+        "retrieved": [{"doc_id": LAW, "articles": ["8º"], "score": 1.0, "in_context": True}],
         "answer": "O limite é R$ 100,00.",
         "citations": [{"doc_id": LAW, "article": "8"}],
     }

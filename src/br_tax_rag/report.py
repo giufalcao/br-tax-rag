@@ -2,24 +2,46 @@
 
 import math
 from collections import Counter
+from collections.abc import Collection, Hashable, Sequence
+from collections.abc import Set as AbstractSet
 from typing import Any
 
 from br_tax_rag.data import Dataset, Question
 from br_tax_rag.errors import TAXONOMY_VERSION, Signals, classify
 from br_tax_rag.metrics.citations import precision_recall_f1
-from br_tax_rag.metrics.retrieval import recall_at_k, reciprocal_rank
+from br_tax_rag.metrics.overlap import bleu, rouge_l
+from br_tax_rag.metrics.retrieval import (
+    hit_at_k,
+    ndcg_at_k,
+    precision_at_k,
+    recall_at_k,
+    reciprocal_rank,
+)
 from br_tax_rag.metrics.values import conflicts, extract_values
 from br_tax_rag.normalize import LawResolver, article_ids
-from br_tax_rag.predictions import InvalidPredictions, Prediction, Retrieved
+from br_tax_rag.predictions import InvalidPredictions, Prediction
 from br_tax_rag.split import is_linked_to
 
 KS = (5, 10, 20)
 FUNNEL = ("retrieved", "in_context", "article", "cited", "values")
 SLICE_METRICS = ("doc_recall@5", "doc_f1", "values_recall")
+AT_K = (
+    ("recall", recall_at_k),
+    ("hit", hit_at_k),
+    ("precision", precision_at_k),
+    ("ndcg", ndcg_at_k),
+)
 
 
 class MissingPredictions(ValueError):
     pass
+
+
+def _ranking_metrics[T: Hashable](
+    level: str, chunks: Sequence[Collection[T]], gold: AbstractSet[T]
+) -> dict[str, float]:
+    at_k = {f"{level}_{name}@{k}": metric(chunks, gold, k) for name, metric in AT_K for k in KS}
+    return {**at_k, f"{level}_mrr": reciprocal_rank(chunks, gold)}
 
 
 def _score(
@@ -27,7 +49,6 @@ def _score(
     prediction: Prediction,
     resolver: LawResolver,
     has_retrieval: bool,
-    has_articles: bool,
 ) -> dict[str, Any]:
     def doc(name: str) -> str:
         return resolver.resolve(name) or name
@@ -35,15 +56,10 @@ def _score(
     def pairs(name: str, article: str | None) -> list[tuple[str, str]]:
         return [(doc(name), n) for n in article_ids(article or "")]
 
-    def slots(items: list[Retrieved]) -> list[tuple[str, str]]:
-        """Article ranking: an item without an article still holds its position."""
-        return [
-            pair
-            for i, r in enumerate(items)
-            for pair in pairs(r.doc_id, r.article) or [(doc(r.doc_id), f"unlabelled {i}")]
-        ]
-
-    metrics: dict[str, float] = {}
+    metrics: dict[str, float] = {
+        "rouge_l": rouge_l(prediction.answer, question.answer),
+        "bleu": bleu(prediction.answer, question.answer),
+    }
     funnel: dict[str, bool] = {}
     complete: dict[str, bool] = {}  # document stages: every gold document got through
     gold_docs, gold_articles = question.gold_docs, question.gold_articles
@@ -53,20 +69,18 @@ def _score(
     signals: dict[str, bool] = {"empty": empty}
 
     if gold_docs and has_retrieval:
-        for k in KS:
-            metrics[f"doc_recall@{k}"] = recall_at_k(ranked, gold_docs, k)
-        metrics["doc_mrr"] = reciprocal_rank(ranked, gold_docs)
+        metrics |= _ranking_metrics("doc", [[d] for d in ranked], gold_docs)
         funnel["retrieved"] = signals["doc_retrieved"] = bool(set(ranked) & gold_docs)
         complete["retrieved"] = signals["all_docs_retrieved"] = gold_docs <= set(ranked)
         in_context = {doc(r.doc_id) for r in context}
         complete["in_context"] = gold_docs <= in_context
         funnel["in_context"] = signals["doc_in_context"] = bool(in_context & gold_docs)
-        if gold_articles and has_articles:
-            articles = slots(prediction.retrieved)
-            for k in KS:
-                metrics[f"article_recall@{k}"] = recall_at_k(articles, gold_articles, k)
-            metrics["article_mrr"] = reciprocal_rank(articles, gold_articles)
-            used = {p for r in context for p in pairs(r.doc_id, r.article)}
+        if gold_articles:
+            chunks = [
+                [p for a in r.articles for p in pairs(r.doc_id, a)] for r in prediction.retrieved
+            ]
+            metrics |= _ranking_metrics("article", chunks, gold_articles)
+            used = {p for r in context for a in r.articles for p in pairs(r.doc_id, a)}
             funnel["article"] = signals["article_in_context"] = bool(used & gold_articles)
 
     cited = {doc(c.doc_id) for c in prediction.citations}
@@ -140,13 +154,7 @@ def evaluate(
         raise InvalidPredictions(
             f"closed book, but {len(searched)} predictions have retrieved items: {searched[:5]}"
         )
-    items = [r for p in used for r in p.retrieved]
-    # A system whose chunks carry no article label cannot be scored by article.
-    has_articles = not items or any(r.article for r in items)
-    rows = [
-        _score(q, p, resolver, not closed_book, has_articles)
-        for q, p in zip(questions, used, strict=True)
-    ]
+    rows = [_score(q, p, resolver, not closed_book) for q, p in zip(questions, used, strict=True)]
 
     names = sorted({name for row in rows for name in row["metrics"]})
     funnel = {}
@@ -227,6 +235,7 @@ def summary(report: dict[str, Any]) -> str:
         "| metric | mean | n |",
         "|---|---|---|",
         *(f"| {k} | {v['mean']:.4f} | {v['n']} |" for k, v in report["metrics"].items()),
+        "rouge_l and bleu: word overlap, for reference only, not a quality score",
         "",
         "| funnel | passed (any gold) | all gold documents | of |",
         "|---|---|---|---|",

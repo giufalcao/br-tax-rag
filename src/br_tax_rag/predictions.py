@@ -10,8 +10,10 @@ class _Strict(BaseModel):
 
 
 class Retrieved(_Strict):
+    """One retrieved chunk."""
+
     doc_id: str
-    article: str | None = None
+    articles: list[str] = []  # a chunk may cover several; empty means no label
     score: float
     in_context: bool
 

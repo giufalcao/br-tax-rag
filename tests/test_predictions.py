@@ -14,7 +14,7 @@ def write(tmp_path: Path, *lines: object) -> Path:
 
 ROW = {
     "question_id": "001",
-    "retrieved": [{"doc_id": "Lei", "article": "8", "score": 0.5, "in_context": True}],
+    "retrieved": [{"doc_id": "Lei", "articles": ["8"], "score": 0.5, "in_context": True}],
     "answer": "Sim.",
     "citations": [{"doc_id": "Lei"}],
 }
@@ -25,6 +25,19 @@ def test_reads_rows(tmp_path: Path) -> None:
     assert rows["001"].retrieved[0].in_context
     assert rows["001"].citations[0].article is None
     assert rows["001"].cost_usd == 0
+
+
+def test_a_chunk_names_a_list_of_articles(tmp_path: Path) -> None:
+    item = {"doc_id": "Lei", "score": 1, "in_context": True}
+    row = {**ROW, "retrieved": [{**item, "articles": ["8", "9"]}, item]}
+    retrieved = load_predictions(write(tmp_path, row), known_ids={"001"})["001"].retrieved
+    assert [r.articles for r in retrieved] == [["8", "9"], []]
+
+
+def test_the_single_article_of_a_chunk_is_rejected(tmp_path: Path) -> None:
+    item = {"doc_id": "Lei", "article": "8", "score": 1, "in_context": True}
+    with pytest.raises(InvalidPredictions, match="article"):
+        load_predictions(write(tmp_path, {**ROW, "retrieved": [item]}), known_ids={"001"})
 
 
 @pytest.mark.parametrize(

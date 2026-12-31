@@ -1,0 +1,9 @@
+# Both services run with no network. Only the image build downloads anything.
+services:
+  demo:
+    build: .
+    network_mode: none
+  test:
+    build: .
+    network_mode: none
+    command: ["pytest", "-p", "no:cacheprovider"]

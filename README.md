@@ -10,12 +10,39 @@ Any system writes one JSON line per question (retrieved passages, answer, citati
 
 | Question | Metric |
 |---|---|
-| Did search find the right law and article? | recall@5, @10, @20 and MRR |
+| Did search find the right law and article? | recall, hit, precision and nDCG at 5, 10 and 20, and MRR |
 | Did the answer cite it? | precision, recall and F1 |
 | Are the amounts, percentages, dates and deadlines right? | share of gold values present |
 | Where did a wrong answer go wrong? | first failing stage: retrieval, generation or citation |
 
+The cut at k is the first k retrieved passages. recall@k is what they cover, precision@k is the share of them with at least one gold law or article.
+
+The report also shows `rouge_l` and `bleu`, the word overlap with the reference answer. They are there for reference only and are not a quality score.
+
 The report also has a per-question funnel, slices (one law or several, with or without values, linked to the other split or independent), cost and latency.
+
+## Predictions file
+
+One JSON object per line:
+
+```json
+{"question_id": "001",
+ "retrieved": [{"doc_id": "Lei nº 9.250", "articles": ["8", "9"], "score": 0.9, "in_context": true}],
+ "answer": "...",
+ "citations": [{"doc_id": "Lei nº 9.250", "article": "8"}],
+ "input_tokens": 0, "output_tokens": 0, "cost_usd": 0, "latency_ms": 0}
+```
+
+(shown on several lines to be readable). `retrieved` is in rank order. Each passage has a list, `articles`, because a passage may cover several. It replaced the single `article` field, which is now rejected. An empty or missing list means no label, and that passage scores nothing by article. A citation has one `article`.
+
+## Run it end to end with Docker
+
+```bash
+docker compose run --rm demo
+docker compose run --rm test
+```
+
+`demo` runs the real command on invented data: it downloads from local files, splits, and evaluates predictions with some right and some wrong answers, then prints the report. `test` runs the whole test suite. The containers have no network. The image holds only code, tests and the demo, never the dataset or any key. After a change in the code, add `--build`.
 
 ## How to run
 
@@ -41,8 +68,9 @@ Use `--closed-book` only for a system without search. It leaves the search metri
 ## Limits
 
 - Rules do not tell whether a free-text answer is complete or correct. An omitted exception with no number in it goes unnoticed.
-- Some questions have more than 5 gold documents, so a perfect system reaches 0.964 in document recall@5 on the development split.
-- If the retrieved passages carry no article labels, search by article is not scored.
+- Some questions have more than 5 gold documents, so with one law per passage a perfect system reaches 0.964 in document recall@5 on the development split.
+- precision@k divides by the passages returned, so returning fewer than k is not penalised.
+- A system that does not label its passages with articles scores zero by article.
 - Law dates are skipped by pattern. A form not seen in the data may still be read as a value.
 - Law references written without the year can be ambiguous and stay unresolved.
 

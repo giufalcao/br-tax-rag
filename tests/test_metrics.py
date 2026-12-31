@@ -1,16 +1,89 @@
 import pytest
 
 from br_tax_rag.metrics.citations import precision_recall_f1
-from br_tax_rag.metrics.retrieval import recall_at_k, reciprocal_rank
+from br_tax_rag.metrics.overlap import bleu, rouge_l
+from br_tax_rag.metrics.retrieval import (
+    hit_at_k,
+    ndcg_at_k,
+    precision_at_k,
+    recall_at_k,
+    reciprocal_rank,
+)
 from br_tax_rag.metrics.values import conflicts, extract_values
 
+# One list per retrieved chunk, in rank order. The second chunk names nothing.
+CHUNKS = [["x"], [], ["a", "y"], ["x"], ["b"]]
 
-def test_recall_and_reciprocal_rank_ignore_repeats() -> None:
-    ranked = ["x", "x", "a", "y", "b"]
-    assert recall_at_k(ranked, {"a", "b"}, k=2) == 0.5
-    assert recall_at_k(ranked, {"a", "b"}, k=5) == 1.0
-    assert reciprocal_rank(ranked, {"a", "b"}) == 0.5
-    assert reciprocal_rank(["z"], {"a"}) == 0.0
+
+@pytest.mark.parametrize(
+    ("k", "recall", "hit", "precision", "ndcg"),
+    [
+        (2, 0.0, 0.0, 0.0, 0.0),
+        # items: x, (nothing), a, y -> a is third: 0.5 / (1 + 1/log2(3))
+        (4, 0.5, 1.0, 0.25, 0.306574),
+        # b is fifth: (0.5 + 1/log2(6)) / (1 + 1/log2(3))
+        (5, 1.0, 1.0, 0.4, 0.543771),
+    ],
+)
+def test_the_cut_is_the_first_k_chunks(
+    k: int, recall: float, hit: float, precision: float, ndcg: float
+) -> None:
+    gold = {"a", "b"}
+    assert recall_at_k(CHUNKS, gold, k) == recall
+    assert hit_at_k(CHUNKS, gold, k) == hit
+    assert precision_at_k(CHUNKS, gold, k) == precision
+    assert ndcg_at_k(CHUNKS, gold, k) == pytest.approx(ndcg, abs=1e-6)
+
+
+def test_reciprocal_rank_counts_chunks() -> None:
+    assert reciprocal_rank(CHUNKS, {"a", "b"}) == pytest.approx(1 / 3)
+    assert reciprocal_rank([["a"], ["a"]], {"a"}) == 1.0
+    assert reciprocal_rank([["z"], []], {"a"}) == 0.0
+
+
+def test_one_chunk_with_every_gold_item_scores_one() -> None:
+    chunks = [["a", "b", "c"]]
+    for metric in (recall_at_k, hit_at_k, precision_at_k, ndcg_at_k):
+        assert metric(chunks, {"a", "b", "c"}, 1) == 1.0
+
+
+def test_precision_divides_by_the_chunks_there_are() -> None:
+    assert precision_at_k([["a"]], {"a"}, k=5) == 1.0
+
+
+def test_nothing_retrieved_scores_zero() -> None:
+    for metric in (recall_at_k, hit_at_k, precision_at_k, ndcg_at_k):
+        assert metric([], {"a"}, 5) == 0.0
+
+
+@pytest.mark.parametrize(
+    ("answer", "reference", "expected"),
+    [
+        ("O limite é alto.", "o limite é alto", 1.0),
+        ("o limite é baixo", "o limite é alto", 0.75),  # LCS 3 of 4 and 4
+        ("é o limite", "o limite é", 2 / 3),  # order matters: LCS 2
+        ("isenc\u0327a\u0303o", "isen\u00e7\u00e3o", 1.0),  # same word, two encodings
+        ("isencao", "isenção", 0.0),
+        ("", "o limite", 0.0),
+    ],
+)
+def test_rouge_l(answer: str, reference: str, expected: float) -> None:
+    assert rouge_l(answer, reference) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(
+    ("answer", "reference", "expected"),
+    [
+        ("Sim.", "sim", 1.0),
+        ("o limite é baixo", "o limite é alto", 0.1875**0.25),  # 3/4 * 3/4 * 2/3 * 1/2
+        ("o limite", "o limite é alto", 0.367879),  # brevity penalty exp(1 - 4/2)
+        ("a a a a", "a b", (1 / 4 * 1 / 4 * 1 / 3 * 1 / 2) ** 0.25),  # clipped counts
+        ("nada", "o limite", 0.0),
+        ("", "o limite", 0.0),
+    ],
+)
+def test_bleu(answer: str, reference: str, expected: float) -> None:
+    assert bleu(answer, reference) == pytest.approx(expected, abs=1e-6)
 
 
 def test_precision_recall_f1() -> None:
@@ -95,7 +168,7 @@ def test_precision_and_recall_are_not_interchangeable() -> None:
 
 
 def test_recall_divides_by_the_gold_size_only() -> None:
-    assert recall_at_k(["a", "x", "y"], {"a"}, k=3) == 1.0
+    assert recall_at_k([["a"], ["x"], ["y"]], {"a"}, k=3) == 1.0
 
 
 @pytest.mark.parametrize(
@@ -170,4 +243,31 @@ def test_dates_of_other_kinds_of_law_are_ignored(mention: str) -> None:
 def test_dates_that_only_follow_a_law_are_still_values(
     text: str, expected: set[tuple[str, str]]
 ) -> None:
+    assert extract_values(text) == expected
+
+
+@pytest.mark.parametrize(
+    "mention",
+    [
+        "LC nº 123, de 14 de dezembro de 2006",
+        "Súmula Carf nº 43, de 8 de dezembro de 2009",
+        "INs RFB nº 1.500, de 29 de outubro de 2014, e nº 1.600, de 15 de dezembro de 2015",
+        "Ajustes SINIEF nº 7, de 30/09/2005, nº 9, de 25/10/2007, e 12, de 03/04/2009",
+        "Orientações nº 1.500 e 1.600, de 15 de dezembro de 2015",
+        "Comunicado n° 5/2010, de 3 de maio de 2010",
+    ],
+)
+def test_the_date_after_a_norm_number_is_part_of_its_name(mention: str) -> None:
+    assert extract_values(mention) == set()
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("O recibo nº 5 vence em 10/03/2024", {("date", "2024-03-10")}),
+        ("A LC nº 123, de 14/12/2006, e 30 de abril de 2024", {("date", "2024-04-30")}),
+        ("LC nº 123, de 14/12/2006, fixa 15% e R$ 5", {("percent", "15"), ("money", "5.00")}),
+    ],
+)
+def test_values_around_a_dated_norm_survive(text: str, expected: set[tuple[str, str]]) -> None:
     assert extract_values(text) == expected
