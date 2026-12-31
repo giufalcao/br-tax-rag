@@ -39,3 +39,16 @@ def test_reads_rows(tmp_path: Path) -> None:
 def test_rejects_bad_rows_with_line_number(tmp_path: Path, second: object, message: str) -> None:
     with pytest.raises(InvalidPredictions, match=message):
         load_predictions(write(tmp_path, ROW, second), known_ids={"001", "002"})
+
+
+def test_line_separators_inside_strings_are_kept(tmp_path: Path) -> None:
+    path = tmp_path / "p.jsonl"
+    row = {**ROW, "answer": "a\u2028b\x85c"}
+    path.write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
+    assert load_predictions(path, known_ids={"001"})["001"].answer == "a\u2028b\x85c"
+
+
+@pytest.mark.parametrize("field", ["cost_usd", "latency_ms"])
+def test_rejects_infinity(tmp_path: Path, field: str) -> None:
+    with pytest.raises(InvalidPredictions):
+        load_predictions(write(tmp_path, {**ROW, field: float("inf")}), known_ids={"001"})

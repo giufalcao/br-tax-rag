@@ -2,7 +2,9 @@
   "base_url": "https://huggingface.co/datasets/unicamp-dl/BR-TaxQA-R/resolve/9f0f4263928c6152a40f888da3e63375a24bb0f3",
   "files": {
     "questions_QA_2024_v1.1.json": "097abfc4f885ea36e512e6beae39a826b981191aa0b320960828e51ccc081585",
-    "referred_legal_documents_QA_2024_v1.1.json": "49ade2d93ed8f7361274bc93a0fa3d6572a2b938aeb1d343494acd2aa23aecd3",
+    "referred_legal_documents_QA_2024_v1.1.json": "49ade2d93ed8f7361274bc93a0fa3d6572a2b938aeb1d343494acd2aa23aecd3"
+  },
+  "optional": {
     "acordaos_CARF_2023.json": "2fca2a7f0bc89c08f1eefb04ee4167a98c9fc170af25c1ac2468098c9eb079bd"
   }
 }

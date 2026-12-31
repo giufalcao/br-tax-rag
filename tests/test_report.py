@@ -10,7 +10,6 @@ from br_tax_rag.report import MissingPredictions, evaluate
 
 GOLD = Question(
     id="001",
-    theme="T",
     text="?",
     answer="O limite é R$ 100,00.",
     gold_docs={"Lei nº 1"},
@@ -18,7 +17,7 @@ GOLD = Question(
     links=("002",),
 )
 NO_REFERENCE = Question(
-    id="002", theme="T", text="?", answer="Sim.", gold_docs=set(), gold_articles=set(), links=()
+    id="002", text="?", answer="Sim.", gold_docs=set(), gold_articles=set(), links=()
 )
 DATASET = Dataset(
     questions=[GOLD, NO_REFERENCE],
@@ -64,7 +63,7 @@ def test_empty_answers_score_zero_and_are_classified() -> None:
         "generation.empty": {"primary": 1, "any": 2},
         "retrieval.doc_missed": {"primary": 1, "any": 1},
     }
-    assert report["funnel"]["retrieved"] == {"passed": 0, "of": 1}
+    assert report["funnel"]["retrieved"] == {"passed": 0, "all": 0, "of": 1}
 
 
 def test_closed_book_has_no_retrieval_metrics_and_flags_invented_laws() -> None:
@@ -77,7 +76,8 @@ def test_closed_book_has_no_retrieval_metrics_and_flags_invented_laws() -> None:
     )
     report = evaluate(DATASET, closed, ids=["001", "002"], other_ids=[])
     assert "doc_recall@5" not in report["metrics"]
-    assert report["errors"]["citation.invented"]["primary"] == 1
+    assert report["errors"]["citation.outside_corpus"]["primary"] == 1
+    assert "citation.invented" not in report["errors"]
 
 
 def test_slices_separate_linked_questions() -> None:
@@ -109,3 +109,121 @@ def test_command_writes_the_same_report_twice(
 def test_test_split_needs_a_milestone(data_dir: Path, tmp_path: Path) -> None:
     with pytest.raises(SystemExit):
         main(["evaluate", "p.jsonl", "--split", "test", "--data", str(data_dir)])
+
+
+def question(number: str, docs: set[str], articles: set[tuple[str, str]], answer: str) -> Question:
+    return Question(
+        id=number, text="?", answer=answer, gold_docs=docs, gold_articles=articles, links=()
+    )
+
+
+LAWS = Dataset(
+    questions=[
+        question("001", {"Lei nº 1", "Lei nº 2"}, {("Lei nº 1", "8")}, "R$ 100 e 10%"),
+    ],
+    documents={f"Lei nº {n}": str(n) for n in range(1, 5)},
+    aliases={},
+)
+
+
+def chunk(doc_id: str, article: str | None = None, in_context: bool = True) -> Retrieved:
+    return Retrieved(doc_id=doc_id, article=article, score=1, in_context=in_context)
+
+
+def score(
+    retrieved: list[Retrieved], answer: str = "R$ 100 e 10%", cited: tuple[str, ...] = ()
+) -> dict:
+    prediction = Prediction(
+        question_id="001",
+        retrieved=retrieved,
+        answer=answer,
+        citations=[Citation(doc_id=d) for d in cited],
+    )
+    return evaluate(LAWS, {"001": prediction}, ids=["001"], other_ids=[])
+
+
+def errors(report: dict) -> list[str]:
+    return report["per_question"][0]["errors"]
+
+
+BOTH = [chunk("Lei nº 1", "8"), chunk("Lei nº 2")]
+
+
+def test_one_of_two_documents_is_partial() -> None:
+    report = score([chunk("Lei nº 1", "8")], cited=("Lei nº 1",))
+    assert errors(report) == ["retrieval.doc_partial", "citation.partial"]
+    assert report["funnel"]["retrieved"] == {"passed": 1, "all": 0, "of": 1}
+    assert report["funnel"]["cited"] == {"passed": 1, "all": 0, "of": 1}
+    assert score(BOTH, cited=("Lei nº 1", "Lei nº 2"))["funnel"]["retrieved"]["all"] == 1
+
+
+@pytest.mark.parametrize(
+    ("answer", "category", "extra"),
+    [
+        ("R$ 100", "generation.missing_value", []),
+        ("R$ 100 e 20%", "generation.wrong_value", ["percent:20"]),
+    ],
+)
+def test_missing_and_wrong_values(answer: str, category: str, extra: list[str]) -> None:
+    report = score(BOTH, answer, cited=("Lei nº 1", "Lei nº 2"))
+    assert errors(report) == [category]
+    assert report["per_question"][0]["extra_values"] == extra
+    assert report["per_question"][0]["metrics"]["values_recall"] == 0.5
+
+
+def test_citing_what_was_not_retrieved_is_invented() -> None:
+    report = score(BOTH, cited=("Lei nº 1", "Lei nº 2", "Lei nº 3"))
+    assert errors(report) == ["citation.invented"]
+
+
+def test_retrieved_but_left_out_of_the_context() -> None:
+    hidden = [chunk("Lei nº 1", "8", False), chunk("Lei nº 2", None, False)]
+    report = score([*hidden, chunk("Lei nº 3")])
+    assert "retrieval.cut_off" in errors(report)
+    assert report["funnel"]["in_context"] == {"passed": 0, "all": 0, "of": 1}
+    assert report["funnel"]["article"]["passed"] == 0
+
+
+def test_article_outside_the_context() -> None:
+    report = score([chunk("Lei nº 1", "8", False), chunk("Lei nº 1"), chunk("Lei nº 2")])
+    assert "retrieval.article_missed" in errors(report)
+
+
+def test_unlabelled_chunks_keep_their_rank() -> None:
+    ranked = [chunk("Lei nº 3") for _ in range(9)] + [chunk("Lei nº 1", "8")]
+    metrics = score(ranked)["per_question"][0]["metrics"]
+    assert metrics["article_recall@5"] == 0
+    assert metrics["article_mrr"] == 0.1
+
+
+def test_article_f1_compares_cited_articles() -> None:
+    prediction = Prediction(
+        question_id="001",
+        retrieved=[],
+        answer="x",
+        citations=[Citation(doc_id="Lei 1", article="8"), Citation(doc_id="Lei 1", article="9")],
+    )
+    report = evaluate(LAWS, {"001": prediction}, ids=["001"], other_ids=[])
+    assert report["metrics"]["article_f1"]["mean"] == round(2 / 3, 4)
+
+
+def test_percentiles_are_nearest_rank() -> None:
+    ids = [f"{n:03}" for n in range(1, 101)]
+    dataset = Dataset(
+        questions=[question(i, set(), set(), "Sim.") for i in ids], documents={}, aliases={}
+    )
+    predictions = {
+        i: Prediction(question_id=i, retrieved=[], answer="Sim.", citations=[], latency_ms=int(i))
+        for i in ids
+    }
+    cost = evaluate(dataset, predictions, ids=ids, other_ids=[])["cost"]
+    assert (cost["latency_p50_ms"], cost["latency_p95_ms"]) == (50, 95)
+
+
+def test_slices_by_number_of_laws_and_article_exclusions() -> None:
+    report = score(BOTH)
+    assert list(report["slices"]["laws"]) == ["several"]
+    assert report["excluded_without_article_reference"] == 0
+    both = evaluate(DATASET, PERFECT, ids=["001", "002"], other_ids=[])
+    assert list(both["slices"]["laws"]) == ["none", "one"]
+    assert both["excluded_without_article_reference"] == 1

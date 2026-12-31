@@ -152,6 +152,8 @@ def test_fase1_download_with_different_hash_stops_and_discards_the_file(tmp_path
     [
         pytest.param('[{"question_number": "001"}]', "KeyError", id="missing_field"),
         pytest.param("<html>not found</html>", "JSONDecodeError", id="not_json"),
+        pytest.param('[{"question_number": 1}]', "KeyError", id="wrong_type"),
+        pytest.param('{"a": 1}', "TypeError", id="object_for_list"),
     ],
 )
 def test_fase1_split_of_unexpected_format_stops_without_split_file(
@@ -164,7 +166,9 @@ def test_fase1_split_of_unexpected_format_stops_without_split_file(
     result = run(tmp_path, "split")
 
     assert result.returncode != 0
+    assert result.stderr.startswith("error: DataFormatError: ")
     assert error in result.stderr
+    assert "Traceback" not in result.stderr
     assert not (tmp_path / "configs" / "split.json").exists()
 
 
@@ -228,3 +232,12 @@ def test_fase1_milestone_is_baseline_or_final(split_workdir: Path) -> None:
 
     assert result.returncode == 2
     assert "invalid choice" in result.stderr
+
+
+def test_fase1_verbose_shows_the_traceback(split_workdir: Path) -> None:
+    write_predictions(split_workdir, ["not json"])
+
+    result = run(split_workdir, "evaluate", "preds.jsonl", "--verbose")
+
+    assert result.returncode == 1
+    assert "Traceback" in result.stderr

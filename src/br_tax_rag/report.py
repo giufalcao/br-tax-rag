@@ -1,5 +1,6 @@
 """Turn predictions into a report. Same input, same output: no clock, no randomness, no LLM."""
 
+import math
 from collections import Counter
 from typing import Any
 
@@ -9,7 +10,7 @@ from br_tax_rag.metrics.citations import precision_recall_f1
 from br_tax_rag.metrics.retrieval import recall_at_k, reciprocal_rank
 from br_tax_rag.metrics.values import extract_values
 from br_tax_rag.normalize import LawResolver, article_ids
-from br_tax_rag.predictions import Prediction
+from br_tax_rag.predictions import Prediction, Retrieved
 from br_tax_rag.split import is_linked_to
 
 KS = (5, 10, 20)
@@ -34,8 +35,17 @@ def _score(
     def pairs(name: str, article: str | None) -> list[tuple[str, str]]:
         return [(doc(name), n) for n in article_ids(article or "")]
 
+    def slots(items: list[Retrieved]) -> list[tuple[str, str]]:
+        """Article ranking: an item without an article still holds its position."""
+        return [
+            pair
+            for i, r in enumerate(items)
+            for pair in pairs(r.doc_id, r.article) or [(doc(r.doc_id), f"unlabelled {i}")]
+        ]
+
     metrics: dict[str, float] = {}
     funnel: dict[str, bool] = {}
+    complete: dict[str, bool] = {}  # document stages: every gold document got through
     gold_docs, gold_articles = question.gold_docs, question.gold_articles
     ranked = [doc(r.doc_id) for r in prediction.retrieved]
     context = [r for r in prediction.retrieved if r.in_context]
@@ -47,10 +57,12 @@ def _score(
             metrics[f"doc_recall@{k}"] = recall_at_k(ranked, gold_docs, k)
         metrics["doc_mrr"] = reciprocal_rank(ranked, gold_docs)
         funnel["retrieved"] = signals["doc_retrieved"] = bool(set(ranked) & gold_docs)
+        complete["retrieved"] = signals["all_docs_retrieved"] = gold_docs <= set(ranked)
         in_context = {doc(r.doc_id) for r in context}
+        complete["in_context"] = gold_docs <= in_context
         funnel["in_context"] = signals["doc_in_context"] = bool(in_context & gold_docs)
         if gold_articles and has_articles:
-            articles = [p for r in prediction.retrieved for p in pairs(r.doc_id, r.article)]
+            articles = slots(prediction.retrieved)
             for k in KS:
                 metrics[f"article_recall@{k}"] = recall_at_k(articles, gold_articles, k)
             metrics["article_mrr"] = reciprocal_rank(articles, gold_articles)
@@ -66,22 +78,26 @@ def _score(
         ):
             metrics[name] = value
         funnel["cited"] = signals["gold_cited"] = bool(cited & gold_docs)
+        complete["cited"] = signals["all_gold_cited"] = gold_docs <= cited
         cited_articles = {p for c in prediction.citations for p in pairs(c.doc_id, c.article)}
         if gold_articles:
             metrics["article_f1"] = precision_recall_f1(cited_articles, gold_articles)[2]
-    known = {resolver.resolve(c.doc_id) for c in prediction.citations}
-    signals["invented"] = None in known or (has_retrieval and bool(cited - set(ranked)))
+    resolved = {resolver.resolve(c.doc_id) for c in prediction.citations}
+    signals["outside_corpus"] = None in resolved
+    signals["invented"] = has_retrieval and bool(resolved - {None} - set(ranked))
 
     gold_values = extract_values(question.answer)
     values = extract_values(prediction.answer)
     if gold_values:
         metrics["values_recall"] = len(values & gold_values) / len(gold_values)
         funnel["values"] = signals["values_ok"] = gold_values <= values
+        signals["extra_value"] = bool(values - gold_values)
 
     return {
         "id": question.id,
         "metrics": metrics,
         "funnel": funnel,
+        "complete": complete,
         "errors": classify(Signals(**signals)),
         "extra_values": sorted(f"{kind}:{v}" for kind, v in values - gold_values),
     }
@@ -98,7 +114,7 @@ def _means(rows: list[dict[str, Any]], names: list[str]) -> dict[str, dict[str, 
 
 def _percentile(values: list[float], share: float) -> float:
     ordered = sorted(values)
-    return ordered[min(len(ordered) - 1, int(share * len(ordered)))] if ordered else 0.0
+    return ordered[math.ceil(share * len(ordered)) - 1] if ordered else 0.0  # nearest rank
 
 
 def evaluate(
@@ -113,7 +129,7 @@ def evaluate(
         raise MissingPredictions(f"{len(missing)} questions without a prediction: {missing[:5]}")
     questions = sorted((q for q in dataset.questions if q.id in set(ids)), key=lambda q: q.id)
     used = [predictions[q.id] for q in questions]
-    resolver = LawResolver(dataset.documents, dataset.aliases)
+    resolver = LawResolver(dataset.documents, dataset.aliases, dataset.titles)
     has_retrieval = any(p.retrieved for p in used)
     has_articles = any(r.article for p in used for r in p.retrieved)
     rows = [
@@ -127,6 +143,9 @@ def evaluate(
         seen = [r["funnel"][stage] for r in rows if stage in r["funnel"]]
         if seen:
             funnel[stage] = {"passed": sum(seen), "of": len(seen)}
+            every_doc = [r["complete"][stage] for r in rows if stage in r["complete"]]
+            if every_doc:
+                funnel[stage] = {"passed": sum(seen), "all": sum(every_doc), "of": len(seen)}
 
     primary = Counter(r["errors"][0] for r in rows if r["errors"])
     every = Counter(e for r in rows for e in r["errors"])
@@ -148,6 +167,7 @@ def evaluate(
         "taxonomy_version": TAXONOMY_VERSION,
         "questions": len(rows),
         "excluded_without_reference": sum(not q.gold_docs for q in questions),
+        "excluded_without_article_reference": sum(not q.gold_articles for q in questions),
         "metrics": _means(rows, names),
         "funnel": funnel,
         "errors": {e: {"primary": primary[e], "any": every[e]} for e in sorted(every)},
@@ -173,15 +193,19 @@ def evaluate(
 def summary(report: dict[str, Any]) -> str:
     lines = [
         f"{report['questions']} questions, "
-        f"{report['excluded_without_reference']} without reference",
+        f"{report['excluded_without_reference']} without reference, "
+        f"{report['excluded_without_article_reference']} without article reference",
         "",
         "| metric | mean | n |",
         "|---|---|---|",
         *(f"| {k} | {v['mean']:.4f} | {v['n']} |" for k, v in report["metrics"].items()),
         "",
-        "| funnel | passed | of |",
-        "|---|---|---|",
-        *(f"| {k} | {v['passed']} | {v['of']} |" for k, v in report["funnel"].items()),
+        "| funnel | passed (any gold) | all gold documents | of |",
+        "|---|---|---|---|",
+        *(
+            f"| {k} | {v['passed']} | {v.get('all', '-')} | {v['of']} |"
+            for k, v in report["funnel"].items()
+        ),
         "",
         "| error | primary | any |",
         "|---|---|---|",

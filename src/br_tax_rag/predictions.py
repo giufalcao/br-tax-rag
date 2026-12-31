@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, NonNegativeFloat, NonNegativeInt, Va
 
 
 class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
 
 class Retrieved(_Strict):
@@ -38,7 +38,12 @@ class InvalidPredictions(ValueError):
 
 def load_predictions(path: Path, known_ids: set[str]) -> dict[str, Prediction]:
     rows: dict[str, Prediction] = {}
-    for number, line in enumerate(path.read_text().splitlines(), start=1):
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as error:
+        raise InvalidPredictions(f"not UTF-8: {error}") from error
+    # Only "\n" ends a row: U+2028 and the like are legal inside a JSON string.
+    for number, line in enumerate(text.split("\n"), start=1):
         if not line.strip():
             continue
         try:

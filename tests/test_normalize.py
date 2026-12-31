@@ -75,3 +75,87 @@ def test_number_after_the_marker_wins_over_earlier_years() -> None:
 def test_punctuation_in_the_issuer_does_not_matter() -> None:
     resolver = LawResolver(["Parecer PGFNCAT nº 815 2010"])
     assert resolver.resolve("Parecer PGFN/CAT nº 815/2010") == "Parecer PGFNCAT nº 815 2010"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("8.º", ["8"]),
+        ("8-a", ["8-A"]),
+        ("arts. 8º ao 10", ["8", "9", "10"]),
+        ("8, 9 e 10", ["8", "9", "10"]),
+        ("35, § 2º", ["35"]),
+    ],
+)
+def test_more_article_spellings(raw: str, expected: list[str]) -> None:
+    assert article_ids(raw) == expected
+
+
+DECREE = "Decreto nº 9.580, de 22 de novembro de 2018"
+RIR = "Regulamento do Imposto sobre a Renda - RIR/2018, aprovado pelo " + DECREE
+TITLES = {
+    RIR: DECREE,
+    "Constituição Federal": "Constituição Federal de 1988",
+    "Decreto-Lei nº 5.452, de 1º de maio de 1943 (CLT)": "Lei nº 5.452",
+    "Lei nº 9.430, de 27 de dezembro de 1996": "Lei nº 9.430",
+}
+TITLED = LawResolver(
+    [
+        DECREE,
+        "Constituição Federal de 1988",
+        "Lei nº 5.452",
+        "Lei nº 9.430",
+        "Lei nº 9.250, de 26 de dezembro de 1995",
+        "Parecer PGFN nº 701 2016",
+        "Medida Provisória nº 2.158",
+        "Lei nº 58",
+    ],
+    titles=TITLES,
+)
+
+
+@pytest.mark.parametrize(
+    ("mention", "expected"),
+    [
+        (RIR, DECREE),
+        (RIR.replace(" - ", " – "), DECREE),
+        ("RIR/2018", DECREE),
+        ("Regulamento do Imposto sobre a Renda (RIR/2018)", DECREE),
+        ("Constituição Federal", "Constituição Federal de 1988"),
+        ("Lei n.º 9.250", "Lei nº 9.250, de 26 de dezembro de 1995"),
+        ("Lei Nº9250", "Lei nº 9.250, de 26 de dezembro de 1995"),
+        ("Decreto-Lei nº 5.452", "Lei nº 5.452"),
+        ("Parecer PGFN/CRJ/Nº 701/2016", "Parecer PGFN nº 701 2016"),
+        ("MP nº 2.158-35, de 2001", "Medida Provisória nº 2.158"),
+        ("Lei nº 58", "Lei nº 58"),
+    ],
+)
+def test_resolves_the_dataset_spellings(mention: str, expected: str) -> None:
+    assert TITLED.resolve(mention) == expected
+
+
+@pytest.mark.parametrize(
+    "mention",
+    [
+        "Lei nº 9.250, de 1950",
+        "Lei 9250/50",
+        "Lei nº 9.430, de 1950",
+        "Decreto nº 9.580, de 1º de maio de 1950",
+    ],
+)
+def test_contradicting_year_resolves_to_nothing(mention: str) -> None:
+    assert TITLED.resolve(mention) is None
+
+
+def test_approving_clause_is_not_part_of_the_kind() -> None:
+    resolver = LawResolver([DECREE])
+    assert resolver.resolve(RIR) == DECREE
+
+
+def test_year_learned_from_one_name_holds_for_the_others() -> None:
+    title = "Ato Declaratório Interpretativo SRF nº 26, de 2003"
+    resolver = LawResolver(
+        ["Ato Declaratório SRF nº 26"], titles={title: "Ato Declaratório SRF nº 26"}
+    )
+    assert resolver.resolve("Ato Declaratório SRF nº 26, de 1950") is None
+    assert resolver.resolve("Ato Declaratório SRF nº 26, de 2003") == "Ato Declaratório SRF nº 26"

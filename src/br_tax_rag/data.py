@@ -1,6 +1,9 @@
 """The dataset as typed records."""
 
 import json
+import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -12,11 +15,22 @@ QUESTIONS = "questions_QA_2024_v1.1.json"
 DOCUMENTS = "referred_legal_documents_QA_2024_v1.1.json"
 
 
+class DataFormatError(ValueError):
+    """A data file is not shaped as expected."""
+
+
+@contextmanager
+def _reading(path: Path) -> Iterator[None]:
+    try:
+        yield
+    except (KeyError, TypeError, AttributeError, ValueError) as error:
+        raise DataFormatError(f"{path.name}: {type(error).__name__}: {error}") from error
+
+
 class Question(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     id: str
-    theme: str
     text: str
     answer: str
     gold_docs: set[str]
@@ -30,6 +44,34 @@ class Dataset(BaseModel):
     questions: list[Question]
     documents: dict[str, str]
     aliases: dict[str, str]
+    titles: dict[str, str] = {}
+
+
+def _references(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    return [r for group in raw["all_formatted_references"].values() for r in group]
+
+
+def _doc_id(ref: dict[str, Any], aliases: dict[str, str]) -> str:
+    doc_id = str(ref["file"]).removesuffix(".txt")
+    return aliases.get(doc_id, doc_id)
+
+
+def _titles(questions: list[dict[str, Any]], aliases: dict[str, str]) -> dict[str, str]:
+    """The names the references give each document. A title of two documents names none."""
+    seen: dict[str, set[str]] = {}
+    for raw in questions:
+        for ref in _references(raw):
+            if ref.get("título"):
+                seen.setdefault(ref["título"], set()).add(_doc_id(ref, aliases))
+    return {title: docs.pop() for title, docs in sorted(seen.items()) if len(docs) == 1}
+
+
+def _link(link: object) -> str:
+    """A linked question number, without notes such as "560 (itens 3 e 4)"."""
+    number = re.match(r"\s*(\d+)", str(link))
+    if not number:
+        raise ValueError(f"linked question without a number: {link!r}")
+    return number[1].zfill(3)
 
 
 def _aliases(documents: dict[str, str]) -> dict[str, str]:
@@ -44,37 +86,40 @@ def _aliases(documents: dict[str, str]) -> dict[str, str]:
 
 
 def _question(raw: dict[str, Any], aliases: dict[str, str]) -> Question:
-    refs = [r for group in raw["all_formatted_references"].values() for r in group]
-
-    def canonical(ref: dict[str, Any]) -> str:
-        doc_id = str(ref["file"]).removesuffix(".txt")
-        return aliases.get(doc_id, doc_id)
-
-    docs = {canonical(r) for r in refs}
+    refs = _references(raw)
+    docs = {_doc_id(r, aliases) for r in refs}
     articles = {
-        (canonical(r), number)
+        (_doc_id(r, aliases), number)
         for r in refs
         for article in r.get("artigos") or []
         for number in article_ids(article["artigo"])
     }
     return Question(
         id=raw["question_number"],
-        theme=raw["question_summary"],
         text=raw["question_text"],
         answer="\n".join(raw["answer_cleaned"]),
         gold_docs=docs,
         gold_articles=articles,
-        links=tuple(str(link).zfill(3) for link in raw["linked_questions"]),
+        links=tuple(_link(link) for link in raw["linked_questions"]),
     )
 
 
 def load_dataset(directory: Path) -> Dataset:
-    questions = json.loads((directory / QUESTIONS).read_text())
-    documents = json.loads((directory / DOCUMENTS).read_text())
-    texts = {d["filename"].removesuffix(".txt"): d["filedata"] for d in documents}
-    aliases = _aliases(texts)
-    return Dataset(
-        questions=[_question(q, aliases) for q in questions],
-        documents={k: v for k, v in texts.items() if k not in aliases},
-        aliases=aliases,
-    )
+    with _reading(directory / DOCUMENTS):
+        documents = json.loads((directory / DOCUMENTS).read_text(encoding="utf-8"))
+        texts = {d["filename"].removesuffix(".txt"): d["filedata"] for d in documents}
+        aliases = _aliases(texts)
+    with _reading(directory / QUESTIONS):
+        questions = json.loads((directory / QUESTIONS).read_text(encoding="utf-8"))
+        return Dataset(
+            questions=[_question(q, aliases) for q in questions],
+            documents={k: v for k, v in texts.items() if k not in aliases},
+            aliases=aliases,
+            titles=_titles(questions, aliases),
+        )
+
+
+def load_split(path: Path) -> dict[str, list[str]]:
+    with _reading(path):
+        content = json.loads(path.read_text(encoding="utf-8"))
+        return {name: [str(i) for i in content[name]] for name in ("dev", "test")}

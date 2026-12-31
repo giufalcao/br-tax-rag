@@ -55,3 +55,44 @@ def test_different_values_differ() -> None:
 )
 def test_law_dates_are_ignored_across_line_breaks(mention: str) -> None:
     assert extract_values(mention) == set()
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("R$ 5 milhões", ("money", "5000000.00")),
+        ("R$ 1,5 milhão", ("money", "1500000.00")),
+        ("R$ 1 bilhão", ("money", "1000000000.00")),
+        ("27.5%", ("percent", "27.5")),
+        ("R$ 2112.50", ("money", "2112.50")),
+        ("1.000 dias", ("day", "1000")),
+    ],
+)
+def test_scales_and_decimal_points(text: str, expected: tuple[str, str]) -> None:
+    assert extract_values(text) == {expected}
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("A lei fixa 15% conforme o Decreto nº 9.580", ("percent", "15")),
+        (
+            "A lei permite deduzir R$ 500 conforme a Instrução Normativa RFB nº 1.500",
+            ("money", "500.00"),
+        ),
+    ],
+)
+def test_values_between_a_law_word_and_a_number_survive(
+    text: str, expected: tuple[str, str]
+) -> None:
+    assert extract_values(text) == {expected}
+
+
+def test_precision_and_recall_are_not_interchangeable() -> None:
+    precision, recall, f1 = precision_recall_f1({"a", "x", "y", "z"}, {"a", "b"})
+    assert (precision, recall) == (0.25, 0.5)
+    assert f1 == pytest.approx(1 / 3)
+
+
+def test_recall_divides_by_the_gold_size_only() -> None:
+    assert recall_at_k(["a", "x", "y"], {"a"}, k=3) == 1.0

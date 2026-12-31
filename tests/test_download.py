@@ -33,3 +33,13 @@ def test_wrong_hash_is_rejected_and_leaves_no_file(tmp_path: Path) -> None:
     with pytest.raises(HashMismatch):
         download(manifest(tmp_path, b"[1]", sha="0" * 64), tmp_path / "raw")
     assert not (tmp_path / "raw" / "a.json").exists()
+
+
+def test_optional_files_only_when_asked(tmp_path: Path) -> None:
+    config = manifest(tmp_path, b"[1]")
+    content = json.loads(config.read_text())
+    (tmp_path / "remote" / "big.json").write_bytes(b"[2]")
+    content["optional"] = {"big.json": hashlib.sha256(b"[2]").hexdigest()}
+    config.write_text(json.dumps(content))
+    assert download(config, tmp_path / "raw") == ["a.json"]
+    assert download(config, tmp_path / "raw", include_optional=True) == ["big.json"]
