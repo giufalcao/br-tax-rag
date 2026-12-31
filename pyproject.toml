@@ -3,6 +3,7 @@ name = "br-tax-rag"
 version = "0.1.0"
 description = "Evaluation-first RAG for Brazilian personal income tax questions (BR-TaxQA-R)"
 requires-python = ">=3.12"
+license = "Apache-2.0"
 dependencies = ["pydantic>=2"]
 
 [project.scripts]
