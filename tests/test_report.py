@@ -5,8 +5,8 @@ import pytest
 
 from br_tax_rag.cli import main
 from br_tax_rag.data import Dataset, Question
-from br_tax_rag.predictions import Citation, Prediction, Retrieved
-from br_tax_rag.report import MissingPredictions, evaluate
+from br_tax_rag.predictions import Citation, InvalidPredictions, Prediction, Retrieved
+from br_tax_rag.report import MissingPredictions, evaluate, summary
 
 GOLD = Question(
     id="001",
@@ -66,18 +66,46 @@ def test_empty_answers_score_zero_and_are_classified() -> None:
     assert report["funnel"]["retrieved"] == {"passed": 0, "all": 0, "of": 1}
 
 
+def closed_book(citations: list[Citation]) -> dict[str, Prediction]:
+    answer = Prediction(question_id="001", retrieved=[], answer="R$ 100", citations=citations)
+    return {**PERFECT, "001": answer}
+
+
 def test_closed_book_has_no_retrieval_metrics_and_flags_invented_laws() -> None:
-    closed = dict(PERFECT)
-    closed["001"] = Prediction(
-        question_id="001",
-        retrieved=[],
-        answer="R$ 100",
-        citations=[Citation(doc_id="Lei nº 999")],
-    )
-    report = evaluate(DATASET, closed, ids=["001", "002"], other_ids=[])
+    closed = closed_book([Citation(doc_id="Lei nº 999")])
+    report = evaluate(DATASET, closed, ids=["001", "002"], other_ids=[], closed_book=True)
+    assert report["mode"] == "closed_book"
     assert "doc_recall@5" not in report["metrics"]
+    assert "article_recall@5" not in report["metrics"]
+    assert "retrieved" not in report["funnel"]
     assert report["errors"]["citation.outside_corpus"]["primary"] == 1
     assert "citation.invented" not in report["errors"]
+
+
+def test_a_run_that_retrieves_nothing_scores_zero_in_retrieval() -> None:
+    nothing = closed_book([Citation(doc_id="Lei nº 1")])
+    report = evaluate(DATASET, nothing, ids=["001", "002"], other_ids=[])
+    assert report["mode"] == "retrieval"
+    for name in ("doc_recall@5", "doc_mrr", "article_recall@5", "article_mrr"):
+        assert report["metrics"][name] == {"mean": 0, "n": 1}
+    assert report["funnel"]["article"] == {"passed": 0, "of": 1}
+    assert report["errors"]["retrieval.doc_missed"]["primary"] == 1
+    assert report["errors"]["citation.invented"]["any"] == 1
+
+
+def test_closed_book_rejects_retrieved_items() -> None:
+    with pytest.raises(InvalidPredictions, match="001"):
+        evaluate(DATASET, PERFECT, ids=["001", "002"], other_ids=[], closed_book=True)
+
+
+def test_summary_shows_mode_cost_latency_and_slices() -> None:
+    text = summary(evaluate(DATASET, PERFECT, ids=["001", "002"], other_ids=[]))
+    assert "mode: retrieval" in text
+    assert "| total_usd | 0.5 |" in text
+    assert "| latency_p95_ms | 10.0 |" in text
+    assert "| slice | n | doc_recall@5 | doc_f1 | values_recall |" in text
+    assert "| laws=one | 1 | 1.0000 | 1.0000 | 1.0000 |" in text
+    assert "| laws=none | 1 | - | - | - |" in text
 
 
 def test_slices_separate_linked_questions() -> None:

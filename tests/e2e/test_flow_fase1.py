@@ -241,3 +241,22 @@ def test_fase1_verbose_shows_the_traceback(split_workdir: Path) -> None:
 
     assert result.returncode == 1
     assert "Traceback" in result.stderr
+
+
+def test_fase1_closed_book_is_explicit(split_workdir: Path) -> None:
+    dev = split_of(split_workdir)["dev"]
+    write_predictions(split_workdir, [prediction(i) for i in dev])
+    rejected = run(split_workdir, "evaluate", "preds.jsonl", "--closed-book")
+    assert rejected.returncode == 1
+    assert rejected.stderr.startswith("error: InvalidPredictions: ")
+    assert not (split_workdir / "report.json").exists()
+
+    empty = [json.dumps({**json.loads(prediction(i)), "retrieved": []}) for i in dev]
+    write_predictions(split_workdir, empty)
+    scored = run(split_workdir, "evaluate", "preds.jsonl", "--closed-book")
+    assert scored.returncode == 0, scored.stderr
+    assert (
+        "mode: closed_book" in scored.stdout
+        and "doc_recall@5" not in scored.stdout.split("| slice |")[0]
+    )
+    assert json.loads((split_workdir / "report.json").read_text())["mode"] == "closed_book"

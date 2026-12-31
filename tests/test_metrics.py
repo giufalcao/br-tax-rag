@@ -135,3 +135,39 @@ def test_conflict_needs_another_value_of_the_missing_kind(answer: str, expected:
 
 def test_durations_in_other_units_conflict() -> None:
     assert conflicts(extract_values("2 anos"), extract_values("2 meses"))
+
+
+@pytest.mark.parametrize(
+    "mention",
+    [
+        "IN RFB nº 1.500, de 29 de outubro de 2014",
+        "MP nº 2.158-35, de 24 de agosto de 2001",
+        "Medida Provisória nº 2.158- 35, de 24 de agosto de 2001",
+        "ADI RFB nº 12, de 3 de maio de 2007",
+        "Nota PGFN/CRJ nº 1.104, de 9 de outubro de 2017",
+        "Circular nº 3.432, de 3 de fevereiro de 2009",
+        "Leis nº 9.250, de 26 de dezembro de 1995, e nº 9.532, de 10 de dezembro de 1997",
+        "Medidas Provisórias nºs 497, de 27 de julho de 2010, e 670, de 10 de março de 2015",
+    ],
+)
+def test_dates_of_other_kinds_of_law_are_ignored(mention: str) -> None:
+    assert extract_values(mention) == set()
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "A ADI nº 5.422 transitou em julgado em 5 de novembro de 2022",
+            {("date", "2022-11-05")},
+        ),
+        (
+            "A Lei nº 9.250, de 26 de dezembro de 1995, e 30 de abril de 2024",
+            {("date", "2024-04-30")},
+        ),
+    ],
+)
+def test_dates_that_only_follow_a_law_are_still_values(
+    text: str, expected: set[tuple[str, str]]
+) -> None:
+    assert extract_values(text) == expected

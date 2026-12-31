@@ -10,7 +10,7 @@ from br_tax_rag.metrics.citations import precision_recall_f1
 from br_tax_rag.metrics.retrieval import recall_at_k, reciprocal_rank
 from br_tax_rag.metrics.values import conflicts, extract_values
 from br_tax_rag.normalize import LawResolver, article_ids
-from br_tax_rag.predictions import Prediction, Retrieved
+from br_tax_rag.predictions import InvalidPredictions, Prediction, Retrieved
 from br_tax_rag.split import is_linked_to
 
 KS = (5, 10, 20)
@@ -122,18 +122,29 @@ def evaluate(
     predictions: dict[str, Prediction],
     ids: list[str],
     other_ids: list[str],
+    closed_book: bool = False,
 ) -> dict[str, Any]:
-    """Score the questions in ids. other_ids is the other side of the split."""
+    """Score the questions in ids. other_ids is the other side of the split.
+
+    closed_book is for a system without search: retrieval is left out of the report.
+    Otherwise retrieving nothing scores zero.
+    """
     missing = sorted(set(ids) - set(predictions))
     if missing:
         raise MissingPredictions(f"{len(missing)} questions without a prediction: {missing[:5]}")
     questions = sorted((q for q in dataset.questions if q.id in set(ids)), key=lambda q: q.id)
     used = [predictions[q.id] for q in questions]
     resolver = LawResolver(dataset.documents, dataset.aliases, dataset.titles)
-    has_retrieval = any(p.retrieved for p in used)
-    has_articles = any(r.article for p in used for r in p.retrieved)
+    searched = [p.question_id for p in used if p.retrieved]
+    if closed_book and searched:
+        raise InvalidPredictions(
+            f"closed book, but {len(searched)} predictions have retrieved items: {searched[:5]}"
+        )
+    items = [r for p in used for r in p.retrieved]
+    # A system whose chunks carry no article label cannot be scored by article.
+    has_articles = not items or any(r.article for r in items)
     rows = [
-        _score(q, p, resolver, has_retrieval, has_articles)
+        _score(q, p, resolver, not closed_book, has_articles)
         for q, p in zip(questions, used, strict=True)
     ]
 
@@ -165,6 +176,7 @@ def evaluate(
     total = sum(p.cost_usd for p in used)
     return {
         "taxonomy_version": TAXONOMY_VERSION,
+        "mode": "closed_book" if closed_book else "retrieval",
         "questions": len(rows),
         "excluded_without_reference": sum(not q.gold_docs for q in questions),
         "excluded_without_article_reference": sum(not q.gold_articles for q in questions),
@@ -191,7 +203,23 @@ def evaluate(
 
 
 def summary(report: dict[str, Any]) -> str:
+    slices = [
+        " | ".join(
+            (
+                f"| {dimension}={label}",
+                str(group["n"]),
+                *(
+                    f"{group['metrics'][m]['mean']:.4f}" if m in group["metrics"] else "-"
+                    for m in SLICE_METRICS
+                ),
+            )
+        )
+        + " |"
+        for dimension, labels in report["slices"].items()
+        for label, group in labels.items()
+    ]
     lines = [
+        f"mode: {report['mode']}",
         f"{report['questions']} questions, "
         f"{report['excluded_without_reference']} without reference, "
         f"{report['excluded_without_article_reference']} without article reference",
@@ -210,5 +238,13 @@ def summary(report: dict[str, Any]) -> str:
         "| error | primary | any |",
         "|---|---|---|",
         *(f"| {k} | {v['primary']} | {v['any']} |" for k, v in report["errors"].items()),
+        "",
+        "| cost and latency | value |",
+        "|---|---|",
+        *(f"| {k} | {v} |" for k, v in report["cost"].items()),
+        "",
+        f"| slice | n | {' | '.join(SLICE_METRICS)} |",
+        "|---" * (len(SLICE_METRICS) + 2) + "|",
+        *slices,
     ]
     return "\n".join(lines)

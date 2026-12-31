@@ -9,10 +9,11 @@ _RANGE = re.compile(rf"{_ARTICLE.pattern}\s+(?:a|ao)\s+{_ARTICLE.pattern}")
 _NUMBER = re.compile(r"(\d[\d.]*)")
 _MARKER = re.compile(r"\bn\s?\.?\s?[o°]?\.?\s*(?=\d)")
 # The year of issue, only right after the number: "/95", " 2016", ", de 1995", ", de 26/12/95",
-# ", de 3 de maio de 1985". Any later year belongs to something else.
+# ", de 3 de maio de 1985", ", de maio de 1985". Any later year belongs to something else.
+_MONTH = "(?:jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-z]*"
 _YEAR = re.compile(
     r"(?:-\d+)?"  # reissue of a provisional measure: 2.158-35
-    r"(?:/|\s*,?\s*(?:de )?(?:\d\d?[/.-]\d\d?[/.-]|\d\d?o? de [a-z]+ de |(?=\d{4})))"
+    rf"(?:/|\s*,?\s*(?:de )?(?:\d\d?[/.-]\d\d?[/.-]|(?:\d\d?o? de )?{_MONTH} de |(?=\d{{4}})))"
     r"((?:19|20)?\d\d)(?!\d)"
 )
 _SHORT_NAMES = (

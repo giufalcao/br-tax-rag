@@ -59,6 +59,11 @@ def _parse(argv: list[str] | None) -> tuple[argparse.Namespace, argparse.Argumen
                 help="required to look at the test split",
                 choices=("baseline", "final"),
             )
+            command.add_argument(
+                "--closed-book",
+                action="store_true",
+                help="the system has no search: leave retrieval out of the report",
+            )
             command.add_argument("--out", type=Path, default=Path("report.json"))
     return parser.parse_args(argv), parser
 
@@ -81,7 +86,13 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     split = load_split(args.split_file)
     predictions = load_predictions(args.predictions, {q.id for q in dataset.questions})
     other = "test" if args.split == "dev" else "dev"
-    report = evaluate(dataset, predictions, ids=split[args.split], other_ids=split[other])
+    report = evaluate(
+        dataset,
+        predictions,
+        ids=split[args.split],
+        other_ids=split[other],
+        closed_book=args.closed_book,
+    )
     report = {"split": args.split, "milestone": args.milestone, **report}
     args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
     print(summary(report))

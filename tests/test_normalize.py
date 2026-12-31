@@ -201,3 +201,9 @@ def test_law_in_parentheses_after_its_common_name_resolves() -> None:
 )
 def test_previous_income_tax_regulation_is_decree_3000(mention: str) -> None:
     assert LawResolver([DECREE, "Decreto nº 3.000"]).resolve(mention) == "Decreto nº 3.000"
+
+
+def test_a_false_year_is_rejected_with_month_and_no_day() -> None:
+    resolver = LawResolver(["Lei nº 9.250, de 1995"])
+    assert resolver.resolve("Lei nº 9.250, de dezembro de 1950") is None
+    assert resolver.resolve("Lei nº 9.250, de dezembro de 1995") == "Lei nº 9.250, de 1995"

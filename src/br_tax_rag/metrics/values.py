@@ -10,13 +10,19 @@ _THOUSANDS = r"\d{1,3}(?:\.\d{3})+(?!\d)(?:,\d+)?"
 _NUMBER = rf"{_THOUSANDS}|\d+(?:[.,]\d+)?"
 _DATE = r"(?:\d{1,2}º?\s+de\s+\w+\s+de\s+\d{4}|\d{1,2}[/.]\d{1,2}[/.]\d{4})"
 # A law's own date is part of its name, not a value of the answer.
+_ORDINAL = r"n[º°o.]*s?"  # nº, n., nºs
+_LAW_NUMBER = r"\d[\d./]*(?:-\s?\d+)?"  # 9.250, 2.158-35
 _LAW = re.compile(
-    r"\b(?:lei|decreto|instrução\s+normativa|medida\s+provisória|portaria|parecer|ato|solução"
-    r"|resolução|emenda\s+constitucional)"
+    r"\b(?:lei|decreto|instru(?:ção|ções)\s+normativas?|medidas?\s+provisórias?|portaria|parecer|ato|solução"
+    r"|resolução|emenda\s+constitucional|nota\b|circular\b"
+    r"|(?-i:IN|MP|ADI)\b)"  # acronyms only in capitals
     # The gap up to the number holds no value; only an office code such as "SRRF06" has digits.
     r"(?:SRRF\d\d|[^,;.%$\d]){0,60}?"
     # Without "nº", only a number that is not a year and is followed by a date is surely a law.
-    rf"(?:\bn[º°o.]*\s*\d[\d./]*(?:,?\s*de\s+{_DATE})?|\b(?!(?:19|20)\d\d\b)\d[\d.]*,?\s*de\s+{_DATE})",
+    rf"(?:\b{_ORDINAL}\s*{_LAW_NUMBER}(?:,?\s*de\s+{_DATE})?"
+    rf"|\b(?!(?:19|20)\d\d\b)\d[\d.]*,?\s*de\s+{_DATE})"
+    # Further laws of a list: "Leis nº 1, de <date>, e nº 2, de <date>".
+    rf"(?:\s*,?\s*\be\s+(?:{_ORDINAL}\s*)?{_LAW_NUMBER},?\s*de\s+{_DATE})*",
     re.IGNORECASE,
 )
 _MONEY = re.compile(
