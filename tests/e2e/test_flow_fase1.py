@@ -209,3 +209,22 @@ def test_fase1_evaluate_test_split_without_milestone_stops_without_report(
     assert result.returncode == 2
     assert "the test split needs --milestone" in result.stderr
     assert not (split_workdir / "report.json").exists()
+
+
+def test_fase1_stopping_prints_one_line_not_a_traceback(split_workdir: Path) -> None:
+    write_predictions(split_workdir, ["not json"])
+
+    result = run(split_workdir, "evaluate", "preds.jsonl")
+
+    assert result.returncode == 1
+    assert result.stderr.startswith("error: InvalidPredictions: line 1:")
+    assert "Traceback" not in result.stderr
+
+
+def test_fase1_milestone_is_baseline_or_final(split_workdir: Path) -> None:
+    result = run(
+        split_workdir, "evaluate", "preds.jsonl", "--split", "test", "--milestone", "curious"
+    )
+
+    assert result.returncode == 2
+    assert "invalid choice" in result.stderr

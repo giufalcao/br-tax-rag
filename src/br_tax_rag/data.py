@@ -45,6 +45,7 @@ def _aliases(documents: dict[str, str]) -> dict[str, str]:
 
 def _question(raw: dict[str, Any], aliases: dict[str, str]) -> Question:
     refs = [r for group in raw["all_formatted_references"].values() for r in group]
+
     def canonical(ref: dict[str, Any]) -> str:
         doc_id = str(ref["file"]).removesuffix(".txt")
         return aliases.get(doc_id, doc_id)

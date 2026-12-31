@@ -19,9 +19,7 @@ def make_split(
     return {"dev": sorted({q.id for q in questions} - test), "test": sorted(test)}
 
 
-def is_linked_to(
-    questions: list[Question], ids: Iterable[str], others: Iterable[str]
-) -> set[str]:
+def is_linked_to(questions: list[Question], ids: Iterable[str], others: Iterable[str]) -> set[str]:
     """The ids that reference, or are referenced by, any of the others."""
     wanted, other = set(ids), set(others)
     linked: set[str] = set()

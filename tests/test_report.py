@@ -49,9 +49,7 @@ def test_perfect_answers_score_one() -> None:
 
 
 def test_empty_answers_score_zero_and_are_classified() -> None:
-    empty = {
-        i: Prediction(question_id=i, retrieved=[], answer="", citations=[]) for i in PERFECT
-    }
+    empty = {i: Prediction(question_id=i, retrieved=[], answer="", citations=[]) for i in PERFECT}
     empty["001"] = Prediction(
         question_id="001",
         retrieved=[Retrieved(doc_id="Lei nº 2", score=1, in_context=True)],
