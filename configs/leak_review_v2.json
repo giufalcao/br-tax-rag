@@ -1,0 +1,529 @@
+{
+ "reviewer": "read by a model (Claude), not by a person; excerpts around the first copied passage, not whole documents",
+ "dataset": "br-taxqa-r_v2.0@9087e298",
+ "overlap_words": 13,
+ "questions": {
+  "013": {
+   "verdict": "source",
+   "document": "Solução de Consulta Interna Cosit nº 29, de 4 de novembro de 2013",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "069": {
+   "verdict": "source",
+   "document": "Parecer Normativo Cosit nº 6, de 4 de agosto de 2014",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "077": {
+   "verdict": "leak",
+   "document": "Solução de Consulta Cosit nº 15",
+   "reason": "the copied passage is the manual quoted inside the ruling",
+   "had_automatic_flag": true
+  },
+  "079": {
+   "verdict": "leak",
+   "document": "Solução de Consulta nº 140, de 5 de junho de 2015",
+   "reason": "the copied passage is the manual quoted inside the ruling",
+   "had_automatic_flag": true
+  },
+  "082": {
+   "verdict": "leak",
+   "document": "Solução de Consulta Cosit nº 144",
+   "reason": "the copied passage is the manual quoted inside the ruling",
+   "had_automatic_flag": true
+  },
+  "087": {
+   "verdict": "leak",
+   "document": "Solução de Consulta Cosit nº 15",
+   "reason": "the copied passage is the manual quoted inside the ruling",
+   "had_automatic_flag": true
+  },
+  "104": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 181",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "110": {
+   "verdict": "source",
+   "document": "Solução de Divergência Cosit nº 19, de 16 de setembro de 2013",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": true
+  },
+  "112": {
+   "verdict": "source",
+   "document": "Ato Declaratório SRF nº 26",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "120": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 63",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": true
+  },
+  "132": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 79",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "134": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 337, de 28 de dezembro de 2018",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "138": {
+   "verdict": "unsure",
+   "document": "Solução de Consulta nº 140, de 5 de junho de 2015",
+   "reason": "the passage reads like the manual or a program help text, with no clear attribution",
+   "had_automatic_flag": true
+  },
+  "141": {
+   "verdict": "source",
+   "document": "Ato Declaratório Interpretativo SRF nº 16, de 22 de dezembro de 2005",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "148": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 98, de 10 de maio de 2023",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "171": {
+   "verdict": "source",
+   "document": "Solução de Consulta Interna Cosit nº 3, de 8 de fevereiro de 2012",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "177": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 144",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": true
+  },
+  "201": {
+   "verdict": "leak",
+   "document": "Solução de Consulta Cosit nº 171",
+   "reason": "the copied passage is the manual quoted inside the ruling",
+   "had_automatic_flag": true
+  },
+  "204": {
+   "verdict": "source",
+   "document": "Ato Declaratório Interpretativo SRF nº 24",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "229": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 206",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "235": {
+   "verdict": "source",
+   "document": "Solução de Consulta Interna Cosit nº 11, de 28 de junho de 2012",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "243": {
+   "verdict": "source",
+   "document": "Solução de Consulta Interna Cosit nº 12, de 15 de maio de 2013",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "244": {
+   "verdict": "source",
+   "document": "Ato Declaratório Interpretativo SRF nº 14, de 4 de maio de 2004",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "247": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 42",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "249": {
+   "verdict": "source",
+   "document": "Solução de Consulta SRRF06Disit nº 6.007, de 25 de março de 2019",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": true
+  },
+  "252": {
+   "verdict": "source",
+   "document": "Solução de Consulta SRRF06Disit nº 6.007, de 25 de março de 2019",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": true
+  },
+  "263": {
+   "verdict": "leak",
+   "document": "Solução de Consulta Cosit nº 100",
+   "reason": "the copied passage is the manual quoted inside the ruling",
+   "had_automatic_flag": true
+  },
+  "271": {
+   "verdict": "leak",
+   "document": "Solução de Consulta Cosit nº 76",
+   "reason": "the copied passage is the manual quoted inside the ruling",
+   "had_automatic_flag": true
+  },
+  "277": {
+   "verdict": "source",
+   "document": "Solução de Consulta Interna Cosit nº 3, de 8 de fevereiro de 2012",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "282": {
+   "verdict": "source",
+   "document": "Despacho nº 348/2020/PGFN- ME, de 26/08/2020",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "287": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 73",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": true
+  },
+  "290": {
+   "verdict": "leak",
+   "document": "Solução de Consulta Cosit nº 313",
+   "reason": "the copied passage is the manual quoted inside the ruling",
+   "had_automatic_flag": true
+  },
+  "296": {
+   "verdict": "source",
+   "document": "Ato Declaratório Normativo Cosit nº 9, de 1º de abril de 1999",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "303": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 656",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "306": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 123",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "307": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 7",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "309": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 309",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "319": {
+   "verdict": "source",
+   "document": "Ato Declaratório SRF nº 7",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "322": {
+   "verdict": "source",
+   "document": "Parecer Normativo Cosit nº 1, de 24 de setembro de 2002",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "323": {
+   "verdict": "source",
+   "document": "Parecer Normativo Cosit nº 1, de 24 de setembro de 2002",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "324": {
+   "verdict": "source",
+   "document": "Parecer Normativo Cosit nº 1, de 24 de setembro de 2002",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "326": {
+   "verdict": "source",
+   "document": "Solução de Consulta Interna Cosit nº 3, de 8 de fevereiro de 2012",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "335": {
+   "verdict": "leak",
+   "document": "Solução de Consulta nº 140, de 5 de junho de 2015",
+   "reason": "the copied passage is the manual quoted inside the ruling",
+   "had_automatic_flag": true
+  },
+  "345": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 204, de 5 de agosto de 2015",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": true
+  },
+  "353": {
+   "verdict": "leak",
+   "document": "Solução de Consulta Cosit nº 144",
+   "reason": "the copied passage is the manual quoted inside the ruling",
+   "had_automatic_flag": true
+  },
+  "359": {
+   "verdict": "leak",
+   "document": "Solução de Consulta Cosit nº 144",
+   "reason": "the copied passage is the manual quoted inside the ruling",
+   "had_automatic_flag": true
+  },
+  "360": {
+   "verdict": "source",
+   "document": "Solução de Consulta Interna Cosit nº 3, de 8 de fevereiro de 2012",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "361": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 161, de 27 de setembro de 2021",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": true
+  },
+  "362": {
+   "verdict": "source",
+   "document": "Solução de Consulta nº 140, de 5 de junho de 2015",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": true
+  },
+  "364": {
+   "verdict": "source",
+   "document": "Solução de Divergência Cosit nº 16, de 27 de setembro de 2012",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "375": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 173",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": true
+  },
+  "376": {
+   "verdict": "leak",
+   "document": "Solução de Consulta Cosit nº 114",
+   "reason": "the copied passage is the manual quoted inside the ruling",
+   "had_automatic_flag": true
+  },
+  "377": {
+   "verdict": "leak",
+   "document": "Solução de Consulta Cosit nº 161, de 27 de setembro de 2021",
+   "reason": "the copied passage is the manual quoted inside the ruling",
+   "had_automatic_flag": true
+  },
+  "383": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 284",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "384": {
+   "verdict": "source",
+   "document": "Solução de Consulta nº 140, de 5 de junho de 2015",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": true
+  },
+  "392": {
+   "verdict": "source",
+   "document": "Parecer PGFN nº 2118 2011",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "417": {
+   "verdict": "leak",
+   "document": "Solução de Consulta Cosit nº 159",
+   "reason": "the copied passage is the manual quoted inside the ruling",
+   "had_automatic_flag": true
+  },
+  "428": {
+   "verdict": "leak",
+   "document": "Solução de Consulta Cosit nº 159",
+   "reason": "the copied passage is the manual quoted inside the ruling",
+   "had_automatic_flag": true
+  },
+  "433": {
+   "verdict": "unsure",
+   "document": "Solução de Consulta Cosit nº 116",
+   "reason": "the passage reads like the manual or a program help text, with no clear attribution",
+   "had_automatic_flag": true
+  },
+  "434": {
+   "verdict": "leak",
+   "document": "Solução de Consulta Cosit nº 116",
+   "reason": "the copied passage is the manual quoted inside the ruling",
+   "had_automatic_flag": true
+  },
+  "447": {
+   "verdict": "leak",
+   "document": "Solução de Consulta Cosit nº 60, de 23 de junho de 2020",
+   "reason": "the copied passage is the manual quoted inside the ruling",
+   "had_automatic_flag": true
+  },
+  "449": {
+   "verdict": "leak",
+   "document": "Solução de Consulta Cosit nº 60, de 23 de junho de 2020",
+   "reason": "the copied passage is the manual quoted inside the ruling",
+   "had_automatic_flag": true
+  },
+  "450": {
+   "verdict": "leak",
+   "document": "Solução de Consulta Cosit nº 60, de 23 de junho de 2020",
+   "reason": "the copied passage is the manual quoted inside the ruling",
+   "had_automatic_flag": true
+  },
+  "457": {
+   "verdict": "leak",
+   "document": "Solução de Consulta Cosit nº 256",
+   "reason": "the copied passage is the manual quoted inside the ruling",
+   "had_automatic_flag": true
+  },
+  "539": {
+   "verdict": "leak",
+   "document": "Solução de Consulta Cosit nº 204, de 4 de setembro de 2023",
+   "reason": "the copied passage is the manual quoted inside the ruling",
+   "had_automatic_flag": true
+  },
+  "540": {
+   "verdict": "leak",
+   "document": "Solução de Consulta Cosit nº 204, de 4 de setembro de 2023",
+   "reason": "the copied passage is the manual quoted inside the ruling",
+   "had_automatic_flag": true
+  },
+  "543": {
+   "verdict": "source",
+   "document": "Parecer Normativo CST nº 90, de 16 de outubro de 1978",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "560": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 224, de 25 de setembro de 2023",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": true
+  },
+  "561": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 240, de 19 de maio de 2017",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": true
+  },
+  "564": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 60, de 23 de junho de 2020",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": true
+  },
+  "569": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 600",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "576": {
+   "verdict": "source",
+   "document": "Solução de Consulta SRRF06Disit nº 6.007, de 25 de março de 2019",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": true
+  },
+  "578": {
+   "verdict": "leak",
+   "document": "Solução de Consulta Cosit nº 76",
+   "reason": "the copied passage is the manual quoted inside the ruling",
+   "had_automatic_flag": true
+  },
+  "580": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 183",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "582": {
+   "verdict": "leak",
+   "document": "Solução de Consulta Cosit nº 82, de 4 de abril de 2023",
+   "reason": "the copied passage is the manual quoted inside the ruling",
+   "had_automatic_flag": true
+  },
+  "583": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 82, de 4 de abril de 2023",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": true
+  },
+  "584": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 224, de 14 de agosto de 2014",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": true
+  },
+  "601": {
+   "verdict": "source",
+   "document": "Solução de Consulta Interna Cosit nº 2, de 14 de janeiro de 2014",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": true
+  },
+  "605": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 82, de 4 de abril de 2023",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": true
+  },
+  "618": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 48, de 24 de março de 2021",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": true
+  },
+  "620": {
+   "verdict": "source",
+   "document": "Solução de Consulta Interna Cosit nº 5, de 15 de fevereiro de 2013",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "627": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 214",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": true
+  },
+  "645": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 180",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  },
+  "646": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 261",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": true
+  },
+  "653": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 320",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": true
+  },
+  "656": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 256",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": true
+  },
+  "657": {
+   "verdict": "source",
+   "document": "Solução de Consulta Cosit nº 264, de 30 de outubro de 2023",
+   "reason": "the ruling's own text or a law it quotes; the manual took it from there",
+   "had_automatic_flag": false
+  }
+ }
+}
