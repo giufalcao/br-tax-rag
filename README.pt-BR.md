@@ -11,7 +11,7 @@
 
 **De uma linha de base simples a um sistema medido:** um sistema de RAG que responde perguntas sobre o Imposto de Renda da Pessoa Física e cita a lei, feito sobre a [BR-TaxQA-R](https://huggingface.co/datasets/unicamp-dl/BR-TaxQA-R), da Unicamp.
 
-"Medido" quer dizer: a avaliação foi escrita antes do sistema, cada mudança teve a hipótese registrada no git antes, há um controle, e o conjunto de teste só foi aberto para a linha de base e para o sistema final. **Isto não é um produto e nada aqui é orientação tributária.** O sistema ainda erra muitas respostas. Esta é a versão 1. A versão 2 está em andamento. O que falta está em [Limites e próximos passos](#limites-e-próximos-passos).
+"Medido" quer dizer: a avaliação foi escrita antes do sistema, cada mudança teve a hipótese registrada no git antes, há um controle, e o conjunto de teste só foi aberto para a linha de base e para o sistema final. **Isto não é um produto e nada aqui é orientação tributária.** O sistema ainda erra muitas respostas. Esta é a versão 2. A [versão 1](https://github.com/giufalcao/br-tax-rag/releases/tag/v1) é uma release congelada. O que falta está em [Limites e próximos passos](#limites-e-próximos-passos).
 
 Feito por [Giulia Falcão](https://giufalcao.vercel.app), Senior ML Engineer.
 
@@ -37,6 +37,21 @@ A base tem 715 perguntas reais, cada uma com uma resposta de referência e suas 
 Métrica principal: **F1 de citação de artigo**, que equilibra citar todos os artigos necessários e citar só os necessários. O máximo é 1,0. As notas vêm de regras, não de um modelo.
 
 ## Resultados
+
+### Versão 2: base mais completa e trechos cortados por artigo
+
+A versão 2 roda sobre uma [base reconstruída](https://github.com/eduseiti/br-taxqa-r_v2.0) com referências corrigidas, então **os números dela não se comparam com os da versão 1**. Uma pergunta foi testada: trechos cortados em cada artigo, com a lei e o artigo escritos neles, dão respostas melhores que janelas de tamanho fixo? Os dois sistemas usam a mesma busca e leem a mesma quantidade de texto (2.478 tokens). Uma rodada de teste, com a regra [escrita antes](experiments/07-test-v2.md), sem as respostas vazadas.
+
+| Teste | Janelas fixas | Um artigo por trecho | Mudança, intervalo de 95% |
+|---|---|---|---|
+| **F1 de citação de artigo** | 0,38 | 0,42 | -0,004 a +0,081 |
+| F1 de citação de lei | 0,53 | 0,55 | -0,020 a +0,067 |
+| Recall@5 de artigo | 0,37 | 0,38 | -0,033 a +0,053 |
+| Valores de referência na resposta | 0,31 | 0,33 | -0,045 a +0,078 |
+
+**O teste não mostra que cortar por artigo responde melhor.** O número subiu, mas o intervalo inclui zero. No desenvolvimento a busca tinha melhorado com clareza (parcela dos artigos citados que chega ao modelo: 0,31 para 0,36 com reranking), e as respostas não (F1 de 0,376 para 0,394).
+
+### Versão 1
 
 | Versão | O que mudou | Recall@5 de artigo, dev | F1 de artigo, dev | F1 de artigo, teste | No sistema |
 |---|---|---|---|---|---|
@@ -71,7 +86,7 @@ Os arquivos dos experimentos mostram todas as perguntas do desenvolvimento. Tira
 
 ## Análise exploratória do corpus
 
-Antes de escolher como indexar, eu leio e meço os documentos. Cada medida precisa mudar uma decisão. Este é o trabalho da versão 2, ainda em andamento, sobre a [reconstrução v2.0 do corpus](https://github.com/eduseiti/br-taxqa-r_v2.0) (CC BY 4.0, de eduseiti). Os números dela não se comparam com os resultados acima.
+Antes de escolher como indexar, eu leio e meço os documentos. Cada medida precisa mudar uma decisão. Foi daqui que a versão 2 partiu.
 
 ### O que aprendi
 
@@ -96,7 +111,7 @@ Perguntas de desenvolvimento sem respostas copiadas, com a regra escrita antes d
 | Um artigo por trecho ajuda | 0,314 | Aceita |
 | Acrescentar parágrafos e incisos como trechos ajuda mais | 0,314 | Rejeitada: mesma nota, quase três vezes mais trechos |
 
-Em aberto: buscar um trecho pequeno e entregar o artigo inteiro ao modelo, filtrar regulamentos revogados e medir quantas palavras a pergunta e o texto legal têm em comum.
+No teste, o corte aceito não deu respostas claramente melhores. Em aberto: buscar um trecho pequeno e entregar o artigo inteiro ao modelo, filtrar regulamentos revogados e medir quantas palavras a pergunta e o texto legal têm em comum.
 
 ## Arquitetura
 
@@ -123,22 +138,28 @@ docker compose run --rm demo
 docker compose run --rm test
 ```
 
-Nos dados reais, com [uv](https://docs.astral.sh/uv/):
+O sistema real, também em Docker. O Docker no Mac não acessa o chip gráfico, então indexar lá dentro leva horas:
+
+```bash
+docker compose run --rm app download --dataset v2
+docker compose run --rm app index --dataset v2 --chunking one-article --index data/index-v2-one-article
+docker compose run --rm app retrieve --dataset v2 --index data/index-v2-one-article --candidates 30 --context-tokens 2478
+docker compose run --rm app answer --dataset v2 --mode rag --index data/index-v2-one-article --candidates 30 --context-tokens 2478
+```
+
+Os mesmos comandos rodam com [uv](https://docs.astral.sh/uv/), e a indexação leva uns 20 minutos num notebook Apple Silicon:
 
 ```bash
 uv sync --extra embed --extra api
-uv run br-tax-rag download
-uv run br-tax-rag index                      # embeddings locais, cerca de 30 minutos num Mac
-uv run br-tax-rag retrieve --split dev       # só a busca, sem custo: híbrida e reranking
-uv run br-tax-rag retrieve --split dev --search dense --no-rerank   # a busca da linha de base
-uv run br-tax-rag estimate --split dev       # custo antes de pagar
-uv run br-tax-rag answer --mode rag --split dev
-uv run br-tax-rag evaluate data/predictions-rag-dev.jsonl --split dev
-uv run br-tax-rag compare antes.json depois.json   # dois relatórios, pergunta a pergunta
+uv run br-tax-rag download --dataset v2
+uv run br-tax-rag index --dataset v2 --chunking one-article --index data/index-v2-one-article
+uv run br-tax-rag estimate --dataset v2 --index data/index-v2-one-article   # custo antes de pagar
+uv run br-tax-rag evaluate data/predictions-v2-rag-dev.jsonl --dataset v2
+uv run br-tax-rag compare antes.json depois.json --without-leak
 uv run pytest
 ```
 
-A linha de base foi medida com `--search dense --no-rerank`. Acrescente isso em `retrieve` e `answer` para reproduzir. O `download` busca os arquivos numa revisão fixa e confere os hashes. O `answer` precisa de `OPENAI_API_KEY` no ambiente ou no `.env` e para num teto de US$ 5. Use `--mode closed-book` para a rodada sem busca, e acrescente `--closed-book` na hora de avaliar.
+Sem `--dataset v2`, os comandos rodam a versão 1. O `answer` precisa de `OPENAI_API_KEY` no ambiente ou no `.env`, e para no teto de US$ 5. O teste exige `--split test --milestone final`.
 
 <details>
 <summary>Arquivo de respostas</summary>
@@ -188,8 +209,10 @@ As perguntas vêm do manual de perguntas e respostas da Receita. O manual não �
 |---|---|---|---|---|
 | Desenvolvimento, 501 | 435 | 39 | 25 | 2 |
 | Teste, 214 | 189 | 15 | 10 | 0 |
+| Versão 2, desenvolvimento, 501 | 397 | 41 | 45 | 18 |
+| Versão 2, teste, 214 | 174 | 16 | 16 | 8 |
 
-Nenhuma resposta do teste vazou, e as notas de artigo no teste são as mesmas com o corte em um quarto. Uma resposta reescrita com outras palavras não é pega. Cada relatório grava o hash das respostas avaliadas, a versão da regra de marcação e o hash dos vereditos.
+Na versão 1 nenhuma resposta do teste vazou, e as notas de artigo no teste são as mesmas com o corte em um quarto. A base mais completa da versão 2 tem mais pareceres que transcrevem o manual, e lá 8 respostas do teste vazaram. Uma resposta reescrita com outras palavras não é pega. Cada relatório grava o hash das respostas avaliadas, a versão da regra de marcação e o hash dos vereditos.
 
 Referências: [Lewis et al.](https://arxiv.org/abs/2008.02637), sobre a sobreposição entre perguntas e dados de treino, e [Kapoor e Narayanan](https://arxiv.org/abs/2207.07048), sobre vazamento em pesquisa com aprendizado de máquina.
 
@@ -206,7 +229,7 @@ Referências: [Lewis et al.](https://arxiv.org/abs/2008.02637), sobre a sobrepos
 | Modelos locais | nenhum | embeddings | embeddings e um reranker de 2,3 GB |
 | O que manter | um prompt | um índice | um índice, a busca por palavras-chave e o reranker |
 
-Os tempos de busca são medianas de 20 perguntas do desenvolvimento, sem cache, num notebook Apple Silicon. A resposta em si custa cerca de US$ 0,0004 por pergunta.
+Estas são escolhas da versão 1. Os tempos de busca são medianas de 20 perguntas do desenvolvimento, sem cache, num notebook Apple Silicon. A resposta em si custa cerca de US$ 0,0004 por pergunta.
 
 | Cenário | Escolha | Motivo |
 |---|---|---|
@@ -240,7 +263,7 @@ Escritas para o desenvolvimento (501 perguntas) antes da linha de base, para eu 
 
 **Limites do sistema e da avaliação**
 
-- A cópia de algumas normas na base está incompleta. O Código Civil é só o cabeçalho, a Constituição para no art. 24, e algumas entradas são o menu de um site ou um índice no lugar da norma. No desenvolvimento, 79 dos 90 pares de lei e artigo citados que nenhum trecho carrega vêm disso, então nenhuma busca os alcança. Mantenho o corpus como foi publicado.
+- Na versão 1, a cópia de algumas normas na base está incompleta. O Código Civil é só o cabeçalho, a Constituição para no art. 24, e algumas entradas são o menu de um site ou um índice no lugar da norma. No desenvolvimento, 79 dos 90 pares de lei e artigo citados que nenhum trecho carrega vêm disso, então nenhuma busca os alcança. A versão 1 mantém o corpus como foi publicado, e a versão 2 usa o reconstruído.
 - Regras não dizem se uma resposta em texto livre está completa ou correta. Uma exceção omitida, sem número, passa despercebida.
 - Algumas perguntas citam mais de 5 leis, então um sistema perfeito chega a 0,964 de recall@5 por documento no desenvolvimento.
 - Datas de norma são ignoradas por padrão de texto. Uma forma não vista nos dados pode ser lida como valor, e alguns documentos numerados podem perder uma data verdadeira.
@@ -256,8 +279,8 @@ Escritas para o desenvolvimento (501 perguntas) antes da linha de base, para eu 
 
 | Ideia | Por que aqui | Fonte |
 |---|---|---|
-| **Em andamento (v2):** cortar os trechos seguindo a estrutura da lei | Hoje um trecho é buscado sem saber de que lei veio | [Prior et al.](https://arxiv.org/abs/2605.19806), [Contextual Retrieval](https://www.anthropic.com/engineering/contextual-retrieval) |
-| **Em andamento (v2):** rodar este sistema na v2.0 reconstruída da base | Ela tem o texto completo de normas que aqui estão incompletas | [eduseiti/br-taxqa-r_v2.0](https://github.com/eduseiti/br-taxqa-r_v2.0) |
+| Achar o trecho pequeno e entregar o artigo inteiro ao modelo | Cortar por artigo melhorou a busca com mais clareza que as respostas | [Prior et al.](https://arxiv.org/abs/2605.19806), [Contextual Retrieval](https://www.anthropic.com/engineering/contextual-retrieval) |
+| Filtrar regulamentos revogados antes de ordenar | Um gêmeo revogado do regulamento principal ocupa lugar no ranking | Medido no desenvolvimento, ainda não testado |
 | Buscar com uma resposta hipotética (HyDE) | As pessoas perguntam com palavras do dia a dia, a lei responde com as dela | [Gao et al.](https://arxiv.org/abs/2212.10496) |
 | Avaliar as respostas fato por fato | Regras não sabem se uma resposta está completa | |
 
@@ -265,4 +288,4 @@ Ficam de fora por enquanto: busca por agente ([muda a arquitetura](https://recsy
 
 ## Dados e licença
 
-A BR-TaxQA-R é do grupo de deep learning da Unicamp, sob licença [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Ela é baixada, não fica guardada aqui. O código é [Apache 2.0](LICENSE).
+A versão 2 usa a [reconstrução v2.0](https://github.com/eduseiti/br-taxqa-r_v2.0) de eduseiti (CC BY 4.0 como declarado na base, commit 9087e298). Só os dados são usados, não o código. A BR-TaxQA-R é do grupo de deep learning da Unicamp, sob licença [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Ela é baixada, não fica guardada aqui. O código é [Apache 2.0](LICENSE).

@@ -11,7 +11,7 @@
 
 **From a simple baseline to a measured system:** a RAG system that answers Brazilian personal income tax questions and cites the law, built on [BR-TaxQA-R](https://huggingface.co/datasets/unicamp-dl/BR-TaxQA-R), by Unicamp.
 
-"Measured" means: an evaluation written before the system, a hypothesis committed before each change, a control, and a test split opened only for the baseline and the final system. **It is not a product and nothing here is tax advice.** It still gets many answers wrong. This is version 1. Version 2 is in progress. What is missing is in [Limits and next steps](#limits-and-next-steps).
+"Measured" means: an evaluation written before the system, a hypothesis committed before each change, a control, and a test split opened only for the baseline and the final system. **It is not a product and nothing here is tax advice.** It still gets many answers wrong. This is version 2. [Version 1](https://github.com/giufalcao/br-tax-rag/releases/tag/v1) is a frozen release. What is missing is in [Limits and next steps](#limits-and-next-steps).
 
 Built by [Giulia Falcão](https://giufalcao.vercel.app), Senior ML Engineer.
 
@@ -37,6 +37,21 @@ The dataset has 715 real questions, each with a reference answer and its legal s
 Main metric: **article citation F1**, which balances citing every article that is needed against citing only what is needed. 1.0 is perfect. Scores come from rules, not from a model.
 
 ## Results
+
+### Version 2: a fuller corpus and passages cut by article
+
+Version 2 runs on a [rebuilt corpus](https://github.com/eduseiti/br-taxqa-r_v2.0) with corrected references, so **its numbers don't compare with version 1**. One question was tested: do passages cut at each article, with the law and article written on them, give better answers than fixed-size windows? Both systems use the same search and read the same amount of text (2,478 tokens). One test run, rule [written before it](experiments/07-test-v2.md), without leaked answers.
+
+| Test split | Fixed windows | One article per passage | Change, 95% interval |
+|---|---|---|---|
+| **Article citation F1** | 0.38 | 0.42 | -0.004 to +0.081 |
+| Law citation F1 | 0.53 | 0.55 | -0.020 to +0.067 |
+| Article recall@5 | 0.37 | 0.38 | -0.033 to +0.053 |
+| Reference values in the answer | 0.31 | 0.33 | -0.045 to +0.078 |
+
+**The test does not show that cutting by article answers better.** The number went up, but the interval includes zero. In development the search had improved clearly (share of cited articles reaching the model: 0.31 to 0.36 with reranking), and the answers had not (F1 0.376 to 0.394).
+
+### Version 1
 
 | Version | What changed | Article recall@5, dev | Article F1, dev | Article F1, test | In the system |
 |---|---|---|---|---|---|
@@ -71,7 +86,7 @@ The experiment files report all development questions. Leaving out the 2 leaked 
 
 ## Exploratory corpus analysis
 
-Before choosing how to index, I read and measure the documents. Each measurement has to change a decision. This is the work of version 2, still in progress, on the [v2.0 rebuild of the corpus](https://github.com/eduseiti/br-taxqa-r_v2.0) (CC BY 4.0, by eduseiti). Its numbers don't compare with the results above.
+Before choosing how to index, I read and measure the documents. Each measurement has to change a decision. This is what version 2 started from.
 
 ### What I learned
 
@@ -96,7 +111,7 @@ Development questions without copied answers, each rule written before measuring
 | One article per passage helps | 0.314 | Accepted |
 | Adding paragraphs and items as passages helps more | 0.314 | Rejected: same score, almost three times the passages |
 
-Still open: retrieving a small passage and handing the model the whole article, filtering revoked regulations, and measuring how many words questions and legal text share.
+On the test split the accepted cut did not give clearly better answers. Still open: retrieving a small passage and handing the model the whole article, filtering revoked regulations, and measuring how many words questions and legal text share.
 
 ## Architecture
 
@@ -123,22 +138,28 @@ docker compose run --rm demo
 docker compose run --rm test
 ```
 
-On the real data, with [uv](https://docs.astral.sh/uv/):
+The real system, also in Docker. Docker on a Mac has no access to the GPU, so indexing there takes hours:
+
+```bash
+docker compose run --rm app download --dataset v2
+docker compose run --rm app index --dataset v2 --chunking one-article --index data/index-v2-one-article
+docker compose run --rm app retrieve --dataset v2 --index data/index-v2-one-article --candidates 30 --context-tokens 2478
+docker compose run --rm app answer --dataset v2 --mode rag --index data/index-v2-one-article --candidates 30 --context-tokens 2478
+```
+
+The same commands run with [uv](https://docs.astral.sh/uv/), where indexing takes about 20 minutes on an Apple Silicon laptop:
 
 ```bash
 uv sync --extra embed --extra api
-uv run br-tax-rag download
-uv run br-tax-rag index                      # local embeddings, about 30 minutes on a Mac
-uv run br-tax-rag retrieve --split dev       # search only, no cost: hybrid, then reranking
-uv run br-tax-rag retrieve --split dev --search dense --no-rerank   # the baseline search
-uv run br-tax-rag estimate --split dev       # cost before paying
-uv run br-tax-rag answer --mode rag --split dev
-uv run br-tax-rag evaluate data/predictions-rag-dev.jsonl --split dev
-uv run br-tax-rag compare before.json after.json   # two reports, question by question
+uv run br-tax-rag download --dataset v2
+uv run br-tax-rag index --dataset v2 --chunking one-article --index data/index-v2-one-article
+uv run br-tax-rag estimate --dataset v2 --index data/index-v2-one-article   # cost before paying
+uv run br-tax-rag evaluate data/predictions-v2-rag-dev.jsonl --dataset v2
+uv run br-tax-rag compare before.json after.json --without-leak
 uv run pytest
 ```
 
-The baseline was measured with `--search dense --no-rerank`. Add it to `retrieve` and `answer` to reproduce them. `download` fetches the files at a pinned revision and checks their hashes. `answer` needs `OPENAI_API_KEY` in the environment or in `.env`, and stops at a US$ 5 cap. Use `--mode closed-book` for the run without search, and add `--closed-book` when you evaluate it.
+Without `--dataset v2` the commands run version 1. `answer` needs `OPENAI_API_KEY` in the environment or in `.env`, and stops at a US$ 5 cap. The test split needs `--split test --milestone final`.
 
 <details>
 <summary>Predictions file</summary>
@@ -188,8 +209,10 @@ The questions come from the tax authority's manual of questions and answers. The
 |---|---|---|---|---|
 | Development, 501 | 435 | 39 | 25 | 2 |
 | Test, 214 | 189 | 15 | 10 | 0 |
+| Version 2, development, 501 | 397 | 41 | 45 | 18 |
+| Version 2, test, 214 | 174 | 16 | 16 | 8 |
 
-No test answer leaked, and the article scores on test are the same with the threshold at a quarter. An answer reworded with other words is not caught. Each report records the hash of the predictions it scored, the labelling version and the hash of the verdicts.
+In version 1 no test answer leaked, and the article scores on test are the same with the threshold at a quarter. The fuller corpus of version 2 holds more rulings that quote the manual, so 8 test answers leaked there. An answer reworded with other words is not caught. Each report records the hash of the predictions it scored, the labelling version and the hash of the verdicts.
 
 Background: [Lewis et al.](https://arxiv.org/abs/2008.02637) on overlap between questions and training data, and [Kapoor and Narayanan](https://arxiv.org/abs/2207.07048) on leakage in machine learning research.
 
@@ -206,7 +229,7 @@ Background: [Lewis et al.](https://arxiv.org/abs/2008.02637) on overlap between 
 | Local models | none | embeddings | embeddings and a 2.3 GB reranker |
 | What to maintain | a prompt | an index | an index, keyword search and the reranker |
 
-Search times are medians of 20 development questions, uncached, on an Apple Silicon laptop. The answer itself costs about US$ 0.0004 per question.
+These are version 1 choices. Search times are medians of 20 development questions, uncached, on an Apple Silicon laptop. The answer itself costs about US$ 0.0004 per question.
 
 | Scenario | Choice | Reason |
 |---|---|---|
@@ -240,7 +263,7 @@ Written for the development split (501 questions) before the baseline, so I can'
 
 **Limits of the system and of the evaluation**
 
-- The dataset's copy of some norms is incomplete. The Civil Code is only its header, the Constitution stops at article 24, and a few entries are a website menu or an index instead of the norm. In development, 79 of the 90 cited law and article pairs that no passage carries come from this, so no search can reach them. I keep the corpus as published.
+- In version 1, the dataset's copy of some norms is incomplete. The Civil Code is only its header, the Constitution stops at article 24, and a few entries are a website menu or an index instead of the norm. In development, 79 of the 90 cited law and article pairs that no passage carries come from this, so no search can reach them. Version 1 keeps the corpus as published, and version 2 uses the rebuilt one.
 - Rules don't tell whether a free-text answer is complete or correct. An omitted exception with no number in it goes unnoticed.
 - Some questions cite more than 5 laws, so a perfect system reaches 0.964 in document recall@5 on the development split.
 - Norm dates are skipped by pattern. A form not seen in the data can be read as a value, and some numbered documents can lose a real date.
@@ -256,8 +279,8 @@ Written for the development split (501 questions) before the baseline, so I can'
 
 | Idea | Why here | Source |
 |---|---|---|
-| **In progress (v2):** cut passages along the structure of the law | Today a passage is searched without knowing which law it came from | [Prior et al.](https://arxiv.org/abs/2605.19806), [Contextual Retrieval](https://www.anthropic.com/engineering/contextual-retrieval) |
-| **In progress (v2):** run this system on the rebuilt v2.0 of the dataset | It has the full text of norms that are incomplete here | [eduseiti/br-taxqa-r_v2.0](https://github.com/eduseiti/br-taxqa-r_v2.0) |
+| Find the small passage and give the model the whole article | Cutting by article improved search more clearly than answers | [Prior et al.](https://arxiv.org/abs/2605.19806), [Contextual Retrieval](https://www.anthropic.com/engineering/contextual-retrieval) |
+| Filter revoked regulations before ranking | A revoked twin of the main regulation takes places in the ranking | Measured in development, not yet tested |
 | Search with a hypothetical answer (HyDE) | People ask in everyday words, the law answers in its own | [Gao et al.](https://arxiv.org/abs/2212.10496) |
 | Score answers fact by fact | Rules can't tell if an answer is complete | |
 
@@ -265,4 +288,4 @@ Left out for now: agentic search ([it changes the architecture](https://recsys.s
 
 ## Data and license
 
-BR-TaxQA-R is by Unicamp's deep learning group, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It is downloaded, not stored here. The code is [Apache 2.0](LICENSE).
+Version 2 uses the [v2.0 rebuild](https://github.com/eduseiti/br-taxqa-r_v2.0) by eduseiti (CC BY 4.0 as declared in the dataset, commit 9087e298); only its data is used, not its code. BR-TaxQA-R is by Unicamp's deep learning group, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It is downloaded, not stored here. The code is [Apache 2.0](LICENSE).
