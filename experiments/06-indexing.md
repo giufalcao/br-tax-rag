@@ -61,3 +61,15 @@ With the reranker (30 candidates for arms 2 and 3, against the current system: a
 Arms 2 and 3 do not differ from each other, so arm 2 stays by the same rule. The comparison changes two things at once: the cut and the candidates (20 to 30, needed to fill the budget).
 
 For the answers, the model reads the passages that fit in 2,478 tokens, not the first 5: five one-article passages are less than half the text of five fixed windows.
+
+## Answers on development
+
+Both read what fits in 2,478 tokens. Questions without leak. Brackets are the 95% interval of the change.
+
+| | No search | Arm 0, reranked | Arm 2, reranked | Arm 2 against arm 0 |
+|---|---|---|---|---|
+| Article citation F1 | 0.253 | 0.376 | 0.394 | -0.005 to +0.042 |
+| Law citation F1 | 0.364 | 0.487 | 0.500 | -0.011 to +0.037 |
+| Reference values in the answer | 0.336 | 0.318 | 0.322 | -0.041 to +0.048 |
+
+The better search of arm 2 did not turn into clearly better answers. Both cite far better than no search.
