@@ -18,14 +18,15 @@ Built by [Giulia Falcão](https://giufalcao.vercel.app), Senior ML Engineer.
 ## Contents
 
 1. [The problem](#the-problem)
-2. [Results](#results)
-3. [From baseline to current](#from-baseline-to-current)
-4. [Architecture](#architecture)
-5. [How to run](#how-to-run)
-6. [Evaluation](#evaluation)
-7. [Decisions](#decisions)
-8. [Limits and next steps](#limits-and-next-steps)
-9. [Data and license](#data-and-license)
+2. [Exploratory corpus analysis](#exploratory-corpus-analysis)
+3. [Results](#results)
+4. [From baseline to current](#from-baseline-to-current)
+5. [Architecture](#architecture)
+6. [How to run](#how-to-run)
+7. [Evaluation](#evaluation)
+8. [Decisions](#decisions)
+9. [Limits and next steps](#limits-and-next-steps)
+10. [Data and license](#data-and-license)
 
 ## The problem
 
@@ -34,6 +35,35 @@ Given a taxpayer's question in everyday Portuguese, answer it and cite the law a
 The dataset has 715 real questions, each with a reference answer and its legal sources, and 461 legal texts. I split the questions into 501 for development and 214 for test.
 
 Main metric: **article citation F1**, which balances citing every article that is needed against citing only what is needed. 1.0 is perfect. Scores come from rules, not from a model.
+
+## Exploratory corpus analysis
+
+Before choosing how to index, I read and measure the documents. Each measurement has to change a decision. The numbers below are from the [v2.0 rebuild of the corpus](https://github.com/eduseiti/br-taxqa-r_v2.0) (CC BY 4.0, by eduseiti).
+
+### What I learned
+
+| Question | What I found | What it changed |
+|---|---|---|
+| Is the corpus whole? | In the original version the Civil Code was only its heading and the Constitution stopped at article 24. Some rulings were a different act with the same number | I moved to the rebuilt corpus and measured everything again |
+| Is it the same problem after that? | Scores dropped. On the documents whose text stayed about the same, search gives the same result, so the corpus changed and the reading did not | The new corpus is a new baseline |
+| What structure does it have? | 208 of 453 documents have articles, 15,813 in total | Cut at articles, and keep fixed windows for the rest |
+| How big is an article? | Median 429 characters, 95% under 2,543, the largest 32,566 | Most fit in one passage. The long ones are split |
+| How fine do the references point? | 36% point inside an article, to a paragraph or item | Test finer passages |
+| Does text compete without helping? | The revoked 1999 tax regulation, almost a twin of the current one, is never cited and takes places in the ranking | A filter to test |
+| Is the answer already in the corpus? | Yes. Some rulings quote the questions and answers manual itself | Copied answers are labelled and left out of the main score |
+
+### Hypotheses and verdicts
+
+Development questions without copied answers, each rule written before measuring. Score: share of the cited articles that reach a context of 2,478 tokens, before reranking.
+
+| Hypothesis | Score | Verdict |
+|---|---|---|
+| Control: fixed windows | 0.263 | |
+| Naming the law on each passage helps | 0.248 | Rejected |
+| One article per passage helps | 0.314 | Accepted |
+| Adding paragraphs and items as passages helps more | 0.314 | Rejected: same score, almost three times the passages |
+
+Still open: retrieving a small passage and handing the model the whole article, filtering revoked regulations, and measuring how many words questions and legal text share.
 
 ## Results
 

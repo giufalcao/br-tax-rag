@@ -18,14 +18,15 @@ Feito por [Giulia Falcão](https://giufalcao.vercel.app), Senior ML Engineer.
 ## Sumário
 
 1. [O problema](#o-problema)
-2. [Resultados](#resultados)
-3. [Da linha de base até hoje](#da-linha-de-base-até-hoje)
-4. [Arquitetura](#arquitetura)
-5. [Como rodar](#como-rodar)
-6. [Avaliação](#avaliação)
-7. [Decisões](#decisões)
-8. [Limites e próximos passos](#limites-e-próximos-passos)
-9. [Dados e licença](#dados-e-licença)
+2. [Análise exploratória do corpus](#análise-exploratória-do-corpus)
+3. [Resultados](#resultados)
+4. [Da linha de base até hoje](#da-linha-de-base-até-hoje)
+5. [Arquitetura](#arquitetura)
+6. [Como rodar](#como-rodar)
+7. [Avaliação](#avaliação)
+8. [Decisões](#decisões)
+9. [Limites e próximos passos](#limites-e-próximos-passos)
+10. [Dados e licença](#dados-e-licença)
 
 ## O problema
 
@@ -34,6 +35,35 @@ Alguém pergunta, em português do dia a dia, se pode deduzir uma despesa. O sis
 A base tem 715 perguntas reais, cada uma com uma resposta de referência e suas fontes legais, e 461 textos legais. Separei as perguntas em 501 para desenvolvimento e 214 para teste.
 
 Métrica principal: **F1 de citação de artigo**, que equilibra citar todos os artigos necessários e citar só os necessários. O máximo é 1,0. As notas vêm de regras, não de um modelo.
+
+## Análise exploratória do corpus
+
+Antes de escolher como indexar, eu leio e meço os documentos. Cada medida precisa mudar uma decisão. Os números abaixo são da [reconstrução v2.0 do corpus](https://github.com/eduseiti/br-taxqa-r_v2.0) (CC BY 4.0, de eduseiti).
+
+### O que aprendi
+
+| Pergunta | O que encontrei | O que mudou |
+|---|---|---|
+| A base está inteira? | Na versão original, o Código Civil era só o cabeçalho e a Constituição parava no artigo 24. Alguns pareceres eram outro ato com o mesmo número | Passei para a base reconstruída e medi tudo de novo |
+| O problema continua o mesmo? | As notas caíram. Nos documentos com quase o mesmo texto, a busca dá o mesmo resultado, então o que mudou foi a base, e não a leitura | A base nova é uma nova linha de base |
+| Que estrutura ela tem? | 208 dos 453 documentos têm artigos, 15.813 no total | Cortar nos artigos e manter janelas fixas no resto |
+| Qual o tamanho de um artigo? | Mediana de 429 caracteres, 95% abaixo de 2.543, o maior com 32.566 | A maioria cabe num trecho. Os longos são divididos |
+| Até que nível as referências apontam? | 36% apontam para dentro do artigo, um parágrafo ou inciso | Testar trechos menores |
+| Há texto que compete sem ajudar? | O regulamento revogado de 1999, quase igual ao atual, nunca é citado e ocupa lugar no ranking | Um filtro a testar |
+| A resposta já está na base? | Sim. Alguns pareceres transcrevem o próprio manual de perguntas e respostas | As respostas copiadas são marcadas e ficam fora da nota principal |
+
+### Hipóteses e vereditos
+
+Perguntas de desenvolvimento sem respostas copiadas, com a regra escrita antes de medir. Nota: fração dos artigos citados que chega a um contexto de 2.478 tokens, antes do reranking.
+
+| Hipótese | Nota | Veredito |
+|---|---|---|
+| Controle: janelas fixas | 0,263 | |
+| Escrever o nome da lei em cada trecho ajuda | 0,248 | Rejeitada |
+| Um artigo por trecho ajuda | 0,314 | Aceita |
+| Acrescentar parágrafos e incisos como trechos ajuda mais | 0,314 | Rejeitada: mesma nota, quase três vezes mais trechos |
+
+Em aberto: buscar um trecho pequeno e entregar o artigo inteiro ao modelo, filtrar regulamentos revogados e medir quantas palavras a pergunta e o texto legal têm em comum.
 
 ## Resultados
 
