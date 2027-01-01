@@ -1,3 +1,5 @@
+import hashlib
+import json
 from pathlib import Path
 
 from br_tax_rag.chunking import Chunk
@@ -71,3 +73,18 @@ def test_the_number_of_candidates_can_be_raised() -> None:
         candidates=26,
     )
     assert len(model.seen) == 26
+
+
+def test_the_cache_keeps_old_scores_and_tells_settings_apart(tmp_path: Path) -> None:
+    path = tmp_path / "scores.json"
+    # The key of the scores already on disk: computed with 1024 tokens.
+    old = hashlib.sha256(json.dumps(["fake", "q", "a"]).encode()).hexdigest()
+    path.write_text(json.dumps({old: 7.0}))
+    model = Counting()
+
+    assert CachedReranker(model, path).score("q", ["a"]) == [7.0]
+    model.max_length = 512
+    assert CachedReranker(model, path).score("q", ["a"]) != [7.0]
+    model.max_length, model.name = 1024, "fake@another-revision"
+    assert CachedReranker(model, path).score("q", ["a"]) != [7.0]
+    assert model.seen == ["a", "a"]
