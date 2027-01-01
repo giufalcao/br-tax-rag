@@ -11,4 +11,16 @@ Test labels without leak and unreviewed: 206 of 214. The development answers sho
 
 ## Result
 
-Pending.
+Run on 2027-01-01 from commit 5227a35. Questions without leak.
+
+| | Arm 0, fixed passages | Arm 2, one article | Change, 95% interval |
+|---|---|---|---|
+| **Article citation F1** | 0.384 | 0.421 | **-0.004 to +0.081** |
+| Law citation F1 | 0.528 | 0.551 | -0.020 to +0.067 |
+| Article recall@5 | 0.366 | 0.376 | -0.033 to +0.053 |
+| Article recall within the context | 0.356 | 0.394 | -0.004 to +0.081 |
+| Reference values in the answer | 0.310 | 0.327 | -0.045 to +0.078 |
+
+Over all questions the article F1 change is -0.002 to +0.082.
+
+**By the rule, arm 2 does not answer better.** The interval of the main number includes zero. The point estimate went up, but the test cannot tell it from chance, and the search gain seen in development is not confirmed here either.
