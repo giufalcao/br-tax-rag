@@ -9,6 +9,7 @@ from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
+from br_tax_rag.bm25 import Bm25
 from br_tax_rag.chunking import build_chunks, leaks
 from br_tax_rag.compare import compare
 from br_tax_rag.data import DataFormatError, Dataset, Question, load_dataset, load_split
@@ -125,6 +126,8 @@ def _parse(argv: list[str] | None) -> tuple[argparse.Namespace, argparse.Argumen
             )
         if name in ("index", "retrieve", "estimate", "answer", "read-errors", "compare-readers"):
             command.add_argument("--index", type=Path, default=Path("data/index"))
+        if name in ("retrieve", "estimate", "answer"):
+            command.add_argument("--search", choices=("dense", "hybrid"), default="dense")
         if name == "index":
             command.add_argument("--embedder", choices=EMBEDDERS, default="bge-m3")
             command.add_argument("--chunking", choices=("fixed", "article"), default="fixed")
@@ -301,11 +304,18 @@ def _index(args: argparse.Namespace) -> None:
     )
 
 
+def _keywords(args: argparse.Namespace, index: Index) -> Bm25 | None:
+    # Reading the errors has no such option: it must rebuild what the baseline saw.
+    if getattr(args, "search", "dense") != "hybrid":
+        return None
+    return Bm25([chunk.text for chunk in index.chunks])
+
+
 def _retrieve(args: argparse.Namespace, dataset: Dataset, ids: list[str]) -> None:
     index = Index.load(args.index)
     wanted = set(ids)
     questions = [q for q in dataset.questions if q.id in wanted]
-    rows = retrieve(index, questions, load_embedder(index.embedder))
+    rows = retrieve(index, questions, load_embedder(index.embedder), _keywords(args, index))
     out = args.out or Path(f"data/predictions-{args.split}.jsonl")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("".join(row.model_dump_json() + "\n" for row in rows), encoding="utf-8")
@@ -318,7 +328,7 @@ def _requests(
     if mode == "closed-book":
         return [(q, [], build_request(q, None)) for q in questions]
     index = Index.load(args.index)
-    found = search(index, questions, load_embedder(index.embedder))
+    found = search(index, questions, load_embedder(index.embedder), _keywords(args, index))
     return [
         (q, row.retrieved, build_request(q, context))
         for q, (row, context) in zip(questions, found, strict=True)

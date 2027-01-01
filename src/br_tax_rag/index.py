@@ -47,8 +47,12 @@ class Index:
         stored = read_json(directory / _CHUNKS, _Stored)
         return cls(stored.embedder, stored.chunks, np.load(directory / _VECTORS))
 
-    def search(self, query: Vectors) -> list[tuple[Chunk, float]]:
-        """Every chunk, most similar first."""
+    def rank(self, query: Vectors) -> list[tuple[int, float]]:
+        """(position, similarity) of every chunk, most similar first."""
         scores = self._vectors @ query
         order = np.argsort(-scores, kind="stable")
-        return [(self.chunks[i], float(scores[i])) for i in order]
+        return [(int(i), float(scores[i])) for i in order]
+
+    def search(self, query: Vectors) -> list[tuple[Chunk, float]]:
+        """Every chunk, most similar first."""
+        return [(self.chunks[i], score) for i, score in self.rank(query)]

@@ -1,5 +1,6 @@
 """Search only: what each question gets back from the index, with no answer yet."""
 
+from br_tax_rag.bm25 import Bm25, fuse
 from br_tax_rag.chunking import Chunk
 from br_tax_rag.data import Question
 from br_tax_rag.embed import Embedder
@@ -11,16 +12,23 @@ IN_CONTEXT = 5  # chunks the model reads
 
 
 def search(
-    index: Index, questions: list[Question], embedder: Embedder
+    index: Index, questions: list[Question], embedder: Embedder, keywords: Bm25 | None = None
 ) -> list[tuple[Prediction, list[Chunk]]]:
-    """For each question: the row with no answer yet, and the chunks the model would read."""
+    """For each question: the row with no answer yet, and the chunks the model would read.
+
+    With keywords, the embedding ranking and the keyword ranking are fused.
+    """
     queries = embedder.encode([q.text for q in questions])
     results = []
     for question, query in zip(questions, queries, strict=True):
         found: list[Retrieved] = []
         context: list[Chunk] = []
         laws: set[str] = set()
-        for chunk, score in index.search(query):
+        ranking = index.rank(query)
+        if keywords:
+            ranking = fuse([[i for i, _ in ranking], keywords.rank(question.text)])
+        for position, score in ranking:
+            chunk = index.chunks[position]
             if len(context) < IN_CONTEXT:
                 context.append(chunk)
             found.append(
@@ -39,5 +47,7 @@ def search(
     return results
 
 
-def retrieve(index: Index, questions: list[Question], embedder: Embedder) -> list[Prediction]:
-    return [row for row, _ in search(index, questions, embedder)]
+def retrieve(
+    index: Index, questions: list[Question], embedder: Embedder, keywords: Bm25 | None = None
+) -> list[Prediction]:
+    return [row for row, _ in search(index, questions, embedder, keywords)]
