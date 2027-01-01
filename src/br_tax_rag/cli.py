@@ -14,7 +14,7 @@ from br_tax_rag.chunking import build_chunks, leaks
 from br_tax_rag.compare import compare
 from br_tax_rag.data import DataFormatError, Dataset, Question, load_dataset, load_split
 from br_tax_rag.download import HashMismatch, download
-from br_tax_rag.embed import BgeM3, MissingExtra, load_embedder
+from br_tax_rag.embed import BgeM3, FakeEmbedder, MissingExtra, load_embedder
 from br_tax_rag.generate import build_request, predict
 from br_tax_rag.index import Index, InvalidIndex
 from br_tax_rag.llm import (
@@ -50,7 +50,7 @@ from br_tax_rag.reading import (
     sheet,
 )
 from br_tax_rag.report import MissingPredictions, evaluate, summary
-from br_tax_rag.rerank import BgeReranker, CachedReranker, Reranker
+from br_tax_rag.rerank import CANDIDATES, BgeReranker, CachedReranker, FakeReranker, Reranker
 from br_tax_rag.retrieve import retrieve, search
 from br_tax_rag.split import make_split
 
@@ -128,8 +128,13 @@ def _parse(argv: list[str] | None) -> tuple[argparse.Namespace, argparse.Argumen
         if name in ("index", "retrieve", "estimate", "answer", "read-errors", "compare-readers"):
             command.add_argument("--index", type=Path, default=Path("data/index"))
         if name in ("retrieve", "estimate", "answer"):
-            command.add_argument("--search", choices=("dense", "hybrid"), default="dense")
-            command.add_argument("--rerank", action="store_true", help="reorder the first 50")
+            command.add_argument("--search", choices=("dense", "hybrid"), default="hybrid")
+            command.add_argument(
+                "--rerank",
+                action=argparse.BooleanOptionalAction,
+                default=True,
+                help=f"reorder the first {CANDIDATES}",
+            )
         if name == "index":
             command.add_argument("--embedder", choices=EMBEDDERS, default="bge-m3")
             command.add_argument("--chunking", choices=("fixed", "article"), default="fixed")
@@ -313,9 +318,11 @@ def _keywords(args: argparse.Namespace, index: Index) -> Bm25 | None:
     return Bm25([chunk.text for chunk in index.chunks])
 
 
-def _reranker(args: argparse.Namespace) -> Reranker | None:
+def _reranker(args: argparse.Namespace, index: Index) -> Reranker | None:
     if not getattr(args, "rerank", False):
         return None
+    if index.embedder == FakeEmbedder.name:  # invented data: no model to download
+        return FakeReranker()
     return CachedReranker(BgeReranker(), Path("data/rerank-scores.json"))
 
 
@@ -324,7 +331,11 @@ def _retrieve(args: argparse.Namespace, dataset: Dataset, ids: list[str]) -> Non
     wanted = set(ids)
     questions = [q for q in dataset.questions if q.id in wanted]
     rows = retrieve(
-        index, questions, load_embedder(index.embedder), _keywords(args, index), _reranker(args)
+        index,
+        questions,
+        load_embedder(index.embedder),
+        _keywords(args, index),
+        _reranker(args, index),
     )
     out = args.out or Path(f"data/predictions-{args.split}.jsonl")
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -339,7 +350,11 @@ def _requests(
         return [(q, [], build_request(q, None)) for q in questions]
     index = Index.load(args.index)
     found = search(
-        index, questions, load_embedder(index.embedder), _keywords(args, index), _reranker(args)
+        index,
+        questions,
+        load_embedder(index.embedder),
+        _keywords(args, index),
+        _reranker(args, index),
     )
     return [
         (q, row.retrieved, build_request(q, context))

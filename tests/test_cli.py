@@ -1,9 +1,13 @@
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from br_tax_rag import cli
+from br_tax_rag.chunking import Chunk
+from br_tax_rag.index import Index
+from br_tax_rag.rerank import CANDIDATES, FakeReranker
 
 
 def test_a_programming_bug_keeps_its_traceback(
@@ -73,3 +77,18 @@ def test_retrieve_without_an_index_is_a_one_line_stop(
         )
     assert stop.value.code == 1
     assert "error: InvalidIndex: no index" in capsys.readouterr().err
+
+
+def test_search_defaults_to_hybrid_with_reranking_and_can_be_turned_off() -> None:
+    args, _ = cli._parse(["retrieve"])
+    assert (args.search, args.rerank) == ("hybrid", True)
+    args, _ = cli._parse(["retrieve", "--search", "dense", "--no-rerank"])
+    assert (args.search, args.rerank) == ("dense", False)
+    assert CANDIDATES == 20
+
+
+def test_an_index_of_the_fake_embedder_is_reranked_without_a_model() -> None:
+    args, _ = cli._parse(["retrieve"])
+    chunk = Chunk(doc_id="Lei nº 1", text="texto", articles=[])
+    index = Index("fake", [chunk], np.zeros((1, 1)))
+    assert isinstance(cli._reranker(args, index), FakeReranker)

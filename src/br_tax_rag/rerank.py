@@ -10,7 +10,7 @@ from br_tax_rag.embed import MissingExtra
 
 logger = logging.getLogger("br_tax_rag")
 
-CANDIDATES = 50
+CANDIDATES = 20
 
 
 class Reranker(Protocol):

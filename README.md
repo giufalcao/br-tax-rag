@@ -122,7 +122,8 @@ On the real data, with [uv](https://docs.astral.sh/uv/):
 ```bash
 uv run br-tax-rag download
 uv run br-tax-rag index                      # local embeddings, about 30 minutes on a Mac
-uv run br-tax-rag retrieve --split dev       # search only, no cost
+uv run br-tax-rag retrieve --split dev       # search only, no cost: hybrid, then reranking
+uv run br-tax-rag retrieve --search dense --no-rerank   # the baseline search
 uv run br-tax-rag estimate --split dev       # cost before paying
 uv run br-tax-rag answer --mode rag --split dev
 uv run br-tax-rag evaluate data/predictions-rag-dev.jsonl --split dev
