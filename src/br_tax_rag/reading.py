@@ -109,37 +109,88 @@ select,textarea,button{{font:300 15px Inter;width:100%;padding:10px;border:1px s
 border-radius:8px;background:#fff;color:#26252A;box-sizing:border-box}}
 button{{background:#663040;color:#FDF8F4;margin:8px 0}} summary{{cursor:pointer;color:#A47353}}
 </style><h1>Leitura de erros</h1>
-<p>Escolha a primeira etapa que falhou em cada caso. No fim, copie o resultado e cole no chat.</p>
+<p>Em cada caso, vale a primeira etapa que falhou. No fim, copie o resultado e cole no chat.</p>
 {cases}
 <h2>Resultado</h2><button onclick="copy()">Copiar</button><textarea id="out" rows="6"></textarea>
 <script>
 const all=[...document.querySelectorAll('select')],out=document.getElementById('out');
 function show(){{out.value=all.filter(s=>s.value).map(s=>s.dataset.id+'='+s.value).join(' ')}}
-all.forEach(s=>{{try{{s.value=localStorage.getItem(s.dataset.id)||''}}catch(e){{}}
-s.onchange=()=>{{try{{localStorage.setItem(s.dataset.id,s.value)}}catch(e){{}}show()}}}});show();
+all.forEach(s=>{{try{{s.value=localStorage.getItem(location.pathname+s.dataset.id)||''}}catch(e){{}}
+s.onchange=()=>{{try{{localStorage.setItem(location.pathname+s.dataset.id,s.value)}}catch(e){{}}show()}}}});show();
 function copy(){{out.select();document.execCommand('copy')}}
 </script></html>"""
 
 
-def sheet(cases: list[Case]) -> str:
-    options = "".join(
-        f'<option value="{name}">{html.escape(meaning)}</option>'
-        for name, meaning in MEANING.items()
+def _case_html(number: int, total: int, case: Case) -> str:
+    question = case.question
+    excerpts, _, asked = case.shown.rpartition("Pergunta: ")
+    return (
+        f"<article><h2>{number} de {total}</h2>"
+        f"<p>{html.escape(asked or question.text)}</p>"
+        f"<h3>Gabarito</h3><p>{html.escape(question.answer)}</p>"
+        f"<p><small>{html.escape(_references(question))}</small></p>"
+        f"<h3>Resposta do sistema</h3><p>{html.escape(case.answer)}</p>"
+        f"<p><small>{html.escape('; '.join(case.citations) or 'sem citação')}</small></p>"
+        f"<details><summary>Trechos que o sistema recebeu</summary>"
+        f"<pre>{html.escape(excerpts)}</pre></details>"
     )
-    blocks = []
+
+
+def _select(question_id: str, title: str, choices: dict[str, str]) -> str:
+    options = "".join(
+        f'<option value="{html.escape(value)}">{html.escape(text)}</option>'
+        for value, text in choices.items()
+    )
+    return (
+        f'<h3>{title}</h3><select data-id="{html.escape(question_id)}">'
+        f'<option value="">escolha</option>{options}</select></article>'
+    )
+
+
+Labels = dict[str, tuple[str, str]]  # question id -> (category, reason)
+
+
+def pick_pairs(first: Labels, second: Labels, differ: int = 15, agree: int = 5) -> list[str]:
+    """Mostly cases where the readers differ, and a few where they agree."""
+    both = sorted(first.keys() & second.keys())
+    draw = random.Random(2)
+    chosen: list[str] = []
+    for same, size in ((False, differ), (True, agree)):
+        group = [i for i in both if (first[i][0] == second[i][0]) is same]
+        chosen += draw.sample(group, min(size, len(group)))
+    draw.shuffle(chosen)
+    return chosen
+
+
+def ab_sheet(
+    cases: list[Case], readers: dict[str, Labels]
+) -> tuple[str, dict[str, dict[str, str]]]:
+    """(the page, which reader was A and B in each case). The key is not in the page."""
+    draw = random.Random(3)
+    blocks, key = [], {}
     for number, case in enumerate(cases, start=1):
-        question = case.question
-        excerpts, _, asked = case.shown.rpartition("Pergunta: ")
-        blocks.append(
-            f"<article><h2>{number} de {len(cases)}</h2>"
-            f"<p>{html.escape(asked or question.text)}</p>"
-            f"<h3>Gabarito</h3><p>{html.escape(question.answer)}</p>"
-            f"<p><small>{html.escape(_references(question))}</small></p>"
-            f"<h3>Resposta do sistema</h3><p>{html.escape(case.answer)}</p>"
-            f"<p><small>{html.escape('; '.join(case.citations) or 'sem citação')}</small></p>"
-            f"<details><summary>Trechos que o sistema recebeu</summary>"
-            f"<pre>{html.escape(excerpts)}</pre></details>"
-            f'<h3>Sua categoria</h3><select data-id="{html.escape(question.id)}">'
-            f'<option value="">escolha</option>{options}</select></article>'
+        question_id = case.question.id
+        order = draw.sample(sorted(readers), 2)
+        key[question_id] = dict(zip(("A", "B"), order, strict=True))
+        suggestions = "".join(
+            f"<h3>Sugestão {letter}</h3>"
+            f"<p><strong>{html.escape(MEANING[readers[name][question_id][0]])}</strong></p>"
+            f"<p>{html.escape(readers[name][question_id][1])}</p>"
+            for letter, name in key[question_id].items()
         )
+        choices = {"A": "A está certa", "B": "B está certa", "ambas": "As duas servem"}
+        choices |= {name: f"Nenhuma. É: {meaning}" for name, meaning in MEANING.items()}
+        blocks.append(
+            _case_html(number, len(cases), case)
+            + suggestions
+            + _select(question_id, "Sua escolha", choices)
+        )
+    return _PAGE.format(cases="\n".join(blocks)), key
+
+
+def sheet(cases: list[Case]) -> str:
+    blocks = [
+        _case_html(number, len(cases), case) + _select(case.question.id, "Sua categoria", MEANING)
+        for number, case in enumerate(cases, start=1)
+    ]
     return _PAGE.format(cases="\n".join(blocks))

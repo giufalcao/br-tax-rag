@@ -38,7 +38,15 @@ from br_tax_rag.predictions import (
     Retrieved,
     load_predictions,
 )
-from br_tax_rag.reading import Case, label_request, parse_label, pick, sheet
+from br_tax_rag.reading import (
+    Case,
+    ab_sheet,
+    label_request,
+    parse_label,
+    pick,
+    pick_pairs,
+    sheet,
+)
 from br_tax_rag.report import MissingPredictions, evaluate, summary
 from br_tax_rag.retrieve import retrieve, search
 from br_tax_rag.split import make_split
@@ -100,6 +108,7 @@ def _parse(argv: list[str] | None) -> tuple[argparse.Namespace, argparse.Argumen
         "answer",
         "evaluate",
         "read-errors",
+        "compare-readers",
     ):
         command = commands.add_parser(name)
         command.add_argument("--data", type=Path, default=Path("data/raw"))
@@ -109,14 +118,16 @@ def _parse(argv: list[str] | None) -> tuple[argparse.Namespace, argparse.Argumen
             command.add_argument(
                 "--include-optional", action="store_true", help="also fetch the CARF decisions"
             )
-        if name in ("index", "retrieve", "estimate", "answer", "read-errors"):
+        if name in ("index", "retrieve", "estimate", "answer", "read-errors", "compare-readers"):
             command.add_argument("--index", type=Path, default=Path("data/index"))
         if name == "index":
             command.add_argument("--embedder", choices=EMBEDDERS, default="bge-m3")
         if name == "retrieve":
             command.add_argument("--out", type=Path, help="default: data/predictions-SPLIT.jsonl")
-        if name in ("evaluate", "read-errors"):
+        if name in ("evaluate", "read-errors", "compare-readers"):
             command.add_argument("predictions", type=Path)
+        if name == "compare-readers":
+            command.add_argument("labels", type=Path, nargs=2, help="NAME-labels.jsonl files")
         if name == "read-errors":
             command.add_argument("report", type=Path, help="the report of those predictions")
         if name in ("estimate", "answer"):
@@ -174,6 +185,9 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
             parser.error("--limit must be at least 1")
         _answer(args, dataset, split[args.split])
         return
+    if args.command == "compare-readers":
+        _compare_readers(args, dataset, split["dev"])
+        return
     if args.command == "read-errors":
         _read_errors(args, dataset, split["dev"])
         return
@@ -197,16 +211,7 @@ def _read_errors(args: argparse.Namespace, dataset: Dataset, ids: list[str]) -> 
         logging.getLogger(name).setLevel(logging.WARNING)
     rows = json.loads(args.report.read_text(encoding="utf-8"))["per_question"]
     fifty, twenty = pick([row for row in rows if row["id"] in set(ids)])
-    predictions = load_predictions(args.predictions, {q.id for q in dataset.questions})
-    cases = {}
-    for question, _, request in _requests(args, "rag", _questions(dataset, fifty)):
-        row = predictions[question.id]
-        cases[question.id] = Case(
-            question=question,
-            shown=request.input,
-            answer=row.answer,
-            citations=[f"{c.doc_id}, art. {c.article or '-'}" for c in row.citations],
-        )
+    cases = _cases(args, dataset, fifty)
     out = Path("data/reading")
     out.mkdir(parents=True, exist_ok=True)
     (out / "sheet.html").write_text(sheet([cases[i] for i in twenty]), encoding="utf-8")
@@ -227,6 +232,38 @@ def _read_errors(args: argparse.Namespace, dataset: Dataset, ids: list[str]) -> 
     # The categories are not printed: the person labels without having seen them.
     print(f"{len(labels)} labelled, {failed} failed, {len(twenty)} cases in {out / 'sheet.html'}")
     print(f"spent so far US$ {budget.spent:.4f} of {CAP_USD:g}")
+
+
+def _cases(args: argparse.Namespace, dataset: Dataset, ids: list[str]) -> dict[str, Case]:
+    """What the system was shown and what it answered, for each question."""
+    predictions = load_predictions(args.predictions, {q.id for q in dataset.questions})
+    cases = {}
+    for question, _, request in _requests(args, "rag", _questions(dataset, ids)):
+        row = predictions[question.id]
+        cases[question.id] = Case(
+            question=question,
+            shown=request.input,
+            answer=row.answer,
+            citations=[f"{c.doc_id}, art. {c.article or '-'}" for c in row.citations],
+        )
+    return cases
+
+
+def _compare_readers(args: argparse.Namespace, dataset: Dataset, ids: list[str]) -> None:
+    readers = {}
+    for path in args.labels:
+        rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        readers[path.name.removesuffix("-labels.jsonl")] = {
+            r["id"]: (r["category"], r["reason"]) for r in rows if r["id"] in set(ids)
+        }
+    first, second = readers.values()
+    chosen = pick_pairs(first, second)
+    cases = _cases(args, dataset, chosen)
+    page, key = ab_sheet([cases[i] for i in chosen], readers)
+    out = Path("data/reading")
+    (out / "ab-sheet.html").write_text(page, encoding="utf-8")
+    (out / "ab-key.json").write_text(json.dumps(key) + "\n", encoding="utf-8")
+    print(f"{len(chosen)} cases in {out / 'ab-sheet.html'}")
 
 
 def _index(args: argparse.Namespace) -> None:

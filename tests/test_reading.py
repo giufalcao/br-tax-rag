@@ -2,7 +2,7 @@ import json
 
 from br_tax_rag.data import Question
 from br_tax_rag.llm import LUNA, MINI, Reply, Usage, cost_usd
-from br_tax_rag.reading import Case, label_request, parse_label, pick, sheet
+from br_tax_rag.reading import Case, ab_sheet, label_request, parse_label, pick, pick_pairs, sheet
 
 QUESTION = Question(
     id="001",
@@ -57,3 +57,23 @@ def test_each_model_has_its_own_price() -> None:
 
     assert cost_usd(million, LUNA) == 0.60
     assert cost_usd(million, MINI) == 5.25
+
+
+def test_the_two_readers_are_compared_mostly_where_they_differ() -> None:
+    first = {f"{n:03}": ("omitiu", "a") for n in range(40)}
+    second = {i: ("omitiu" if int(i) < 10 else "leu_errado", "b") for i in first}
+
+    chosen = pick_pairs(first, second, differ=15, agree=5)
+
+    assert chosen == pick_pairs(first, second, differ=15, agree=5)
+    assert len(chosen) == 20 and sum(int(i) < 10 for i in chosen) == 5
+
+
+def test_the_page_hides_which_reader_is_a_and_keeps_the_key_apart() -> None:
+    labels = {"001": ("omitiu", "faltou o limite")}, {"001": ("leu_errado", "<inverteu>")}
+
+    page, key = ab_sheet([CASE], {"gpt": labels[0], "opus": labels[1]})
+
+    assert sorted(key["001"].values()) == ["gpt", "opus"]
+    assert "faltou o limite" in page and "&lt;inverteu&gt;" in page
+    assert "gpt" not in page.lower() and "opus" not in page.lower()
