@@ -70,6 +70,7 @@ Each one starts with a hypothesis and a decision rule, committed before the code
 | # | Change | Result |
 |---|---|---|
 | [01](experiments/01-article-chunking.md) | Cut passages at article boundaries | Rejected: article recall@5 went from 0.371 to 0.368 |
+| [02](experiments/02-hybrid-search.md) | Add keyword search (BM25) to the embeddings | Rejected by the rule: article recall@5 0.371 to 0.380. Recall@20 did improve, 0.544 to 0.590 |
 
 ## Evaluation
 
