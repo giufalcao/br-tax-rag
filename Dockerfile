@@ -10,11 +10,13 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-install-project --no-cache
 
-# Only code, tests and the demo are copied: no dataset, no keys, no run files.
+# Only code, tests, the demo, configs and scripts are copied: no dataset, no keys, no run files.
 COPY LICENSE ./
 COPY src src
 COPY tests tests
 COPY demo demo
+COPY configs configs
+COPY scripts scripts
 RUN uv sync --locked --no-cache
 
 ENV PATH=/opt/venv/bin:$PATH
