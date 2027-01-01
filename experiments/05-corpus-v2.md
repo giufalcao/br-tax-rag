@@ -16,6 +16,8 @@ One difference in the ruler: article labels now come from the XML structure, not
 
 The reference answers and references of v2.0 differ from v1.1, so these numbers are not a before and after of the system. No decision rule: this is the new starting point.
 
+A closed-book run on the v2.0 development questions is also made, to see what the generator already knows.
+
 ## Result
 
 Pending.

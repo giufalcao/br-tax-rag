@@ -31,6 +31,10 @@ An arm passes if the 95% bootstrap interval of its change against arm 0, in arti
 
 The two best arms then go through the reranker, with enough candidates to fill the budget.
 
+## Amendment, before any arm was measured
+
+Copied answers (see configs/leak_review_v2.json): the decision rule is applied to the questions without leak. All questions are reported beside them, and the clean set is also shown with the copy threshold at 25%.
+
 ## Result
 
 Pending.
