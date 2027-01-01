@@ -72,6 +72,25 @@ Each one starts with a hypothesis and a decision rule, committed before the code
 | [01](experiments/01-article-chunking.md) | Cut passages at article boundaries | Rejected: article recall@5 went from 0.371 to 0.368 |
 | [02](experiments/02-hybrid-search.md) | Add keyword search (BM25) to the embeddings | Rejected by the rule: article recall@5 0.371 to 0.380. Recall@20 did improve, 0.544 to 0.590 |
 
+## Future work
+
+Ideas I want to test, one at a time, with the same rule as above.
+
+| Idea | Why here | Source |
+|---|---|---|
+| Put the law name and article in each passage before indexing | Today a passage is searched without knowing which law it came from | [Contextual Retrieval](https://www.anthropic.com/engineering/contextual-retrieval), in a cheaper form with no model writing the context |
+| Search with a hypothetical answer (HyDE) | People ask in everyday words, the law answers in its own | [Gao et al.](https://arxiv.org/abs/2212.10496) |
+| Rerank fewer candidates | A deeper list is slower and isn't always better | [Huo et al.](https://arxiv.org/abs/2611.05908) |
+| Give the model the passages around each hit | An article often continues in the next passage | |
+
+What I'm leaving out for now:
+
+| Idea | Why not | Source |
+|---|---|---|
+| Agentic search | It changes the architecture and adds cost and latency to every question | [IR in 2026, a review](https://recsys.substack.com/p/information-retrieval-in-2026-the) |
+| Training encoders on text normalized like BM25 | This project doesn't train models | [Erbacher et al.](https://arxiv.org/abs/2612.31336) |
+| Reranking with a hosted decision model | It is a paid API. Worth a look only if the local reranker is too slow or gains too little | [Liu et al.](https://arxiv.org/abs/2612.33328) |
+
 ## Evaluation
 
 Any system writes one JSON line per question. The evaluation reads that file and the gold references. It calls no model, so the same file always gives the same report.
