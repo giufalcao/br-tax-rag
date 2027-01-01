@@ -2,19 +2,23 @@
 # once, and calls the API only in `answer`.
 services:
   demo:
-    build: .
+    image: br-tax-rag-test
+    build: &test
+      context: .
+      target: test
     network_mode: none
   test:
-    build: .
+    image: br-tax-rag-test
+    build: *test
     network_mode: none
     command: ["pytest", "-p", "no:cacheprovider"]
   app:
+    image: br-tax-rag
     build:
       context: .
+      target: runtime
       args:
-        EXTRAS: --extra embed --extra api
         GIT_COMMIT: ${GIT_COMMIT:-}
-    entrypoint: ["br-tax-rag"]
     environment:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     volumes:

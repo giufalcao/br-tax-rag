@@ -46,3 +46,12 @@ files = ["src"]
 module = ["huggingface_hub", "openai", "sentence_transformers", "torch"]
 ignore_missing_imports = true
 follow_imports = "skip"
+
+# On Linux, that is in Docker, torch without the NVIDIA libraries: nothing here uses them.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
