@@ -17,7 +17,9 @@ from br_tax_rag.generate import build_request, predict
 from br_tax_rag.index import Index, InvalidIndex
 from br_tax_rag.llm import (
     CAP_USD,
+    MINI,
     MODEL,
+    READER_MODEL,
     Budget,
     CachedLlm,
     FakeLlm,
@@ -36,6 +38,7 @@ from br_tax_rag.predictions import (
     Retrieved,
     load_predictions,
 )
+from br_tax_rag.reading import Case, label_request, parse_label, pick, sheet
 from br_tax_rag.report import MissingPredictions, evaluate, summary
 from br_tax_rag.retrieve import retrieve, search
 from br_tax_rag.split import make_split
@@ -88,7 +91,16 @@ def main(argv: list[str] | None = None) -> None:
 def _parse(argv: list[str] | None) -> tuple[argparse.Namespace, argparse.ArgumentParser]:
     parser = argparse.ArgumentParser(prog="br-tax-rag")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("download", "split", "index", "retrieve", "estimate", "answer", "evaluate"):
+    for name in (
+        "download",
+        "split",
+        "index",
+        "retrieve",
+        "estimate",
+        "answer",
+        "evaluate",
+        "read-errors",
+    ):
         command = commands.add_parser(name)
         command.add_argument("--data", type=Path, default=Path("data/raw"))
         command.add_argument("--split-file", type=Path, default=Path("configs/split.json"))
@@ -97,14 +109,16 @@ def _parse(argv: list[str] | None) -> tuple[argparse.Namespace, argparse.Argumen
             command.add_argument(
                 "--include-optional", action="store_true", help="also fetch the CARF decisions"
             )
-        if name in ("index", "retrieve", "estimate", "answer"):
+        if name in ("index", "retrieve", "estimate", "answer", "read-errors"):
             command.add_argument("--index", type=Path, default=Path("data/index"))
         if name == "index":
             command.add_argument("--embedder", choices=EMBEDDERS, default="bge-m3")
         if name == "retrieve":
             command.add_argument("--out", type=Path, help="default: data/predictions-SPLIT.jsonl")
-        if name == "evaluate":
+        if name in ("evaluate", "read-errors"):
             command.add_argument("predictions", type=Path)
+        if name == "read-errors":
+            command.add_argument("report", type=Path, help="the report of those predictions")
         if name in ("estimate", "answer"):
             command.add_argument("--model", choices=MODELS, default=MODEL)
             command.add_argument("--mode", choices=MODES, required=name == "answer")
@@ -145,7 +159,7 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     if args.command == "index":
         _index(args)
         return
-    if args.split == "test" and not args.milestone:
+    if getattr(args, "split", "dev") == "test" and not args.milestone:
         parser.error("the test split needs --milestone (baseline or final)")
     dataset = load_dataset(args.data)
     split = load_split(args.split_file)
@@ -160,6 +174,9 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
             parser.error("--limit must be at least 1")
         _answer(args, dataset, split[args.split])
         return
+    if args.command == "read-errors":
+        _read_errors(args, dataset, split["dev"])
+        return
     predictions = load_predictions(args.predictions, {q.id for q in dataset.questions})
     other = "test" if args.split == "dev" else "dev"
     report = evaluate(
@@ -172,6 +189,44 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     report = {"split": args.split, "milestone": args.milestone, **report}
     args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
     print(summary(report))
+
+
+def _read_errors(args: argparse.Namespace, dataset: Dataset, ids: list[str]) -> None:
+    """Fifty wrong answers of the development split, and a sheet with twenty to label blind."""
+    for name in ("openai", "httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+    rows = json.loads(args.report.read_text(encoding="utf-8"))["per_question"]
+    fifty, twenty = pick([row for row in rows if row["id"] in set(ids)])
+    predictions = load_predictions(args.predictions, {q.id for q in dataset.questions})
+    cases = {}
+    for question, _, request in _requests(args, "rag", _questions(dataset, fifty)):
+        row = predictions[question.id]
+        cases[question.id] = Case(
+            question=question,
+            shown=request.input,
+            answer=row.answer,
+            citations=[f"{c.doc_id}, art. {c.article or '-'}" for c in row.citations],
+        )
+    out = Path("data/reading")
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "sheet.html").write_text(sheet([cases[i] for i in twenty]), encoding="utf-8")
+    budget = Budget(LEDGERS[MODEL])
+    cache = CachedLlm(OpenAILlm(READER_MODEL, MINI), CACHE, budget)
+    labels, failed = [], 0
+    try:
+        for question_id in fifty:
+            reply, _ = cache.ask(label_request(cases[question_id]))
+            label = parse_label(reply)
+            failed += label is None
+            if label:
+                labels.append({"id": question_id, "category": label[0], "reason": label[1]})
+            text = "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in labels)
+            (out / "model-labels.jsonl").write_text(text, encoding="utf-8")
+    finally:
+        budget.close()
+    # The categories are not printed: the person labels without having seen them.
+    print(f"{len(labels)} labelled, {failed} failed, {len(twenty)} cases in {out / 'sheet.html'}")
+    print(f"spent so far US$ {budget.spent:.4f} of {CAP_USD:g}")
 
 
 def _index(args: argparse.Namespace) -> None:

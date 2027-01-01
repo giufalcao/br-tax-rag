@@ -8,7 +8,7 @@ import os
 import re
 import time
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, NamedTuple, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, NonNegativeFloat, ValidationError
 
@@ -18,7 +18,21 @@ MODEL = "gpt-6-luna"
 EFFORT = "low"
 MAX_OUTPUT_TOKENS = 4000  # reasoning included: one call cannot run away
 # US$ per million tokens, https://developers.openai.com/api/docs/models/gpt-6-luna (2026-12-31)
-INPUT_USD, CACHED_USD, CACHE_WRITE_USD, OUTPUT_USD = 0.10, 0.01, 0.125, 0.50
+
+
+class Price(NamedTuple):
+    """US$ per million tokens."""
+
+    input: float
+    cached: float
+    cache_write: float
+    output: float
+
+
+LUNA = Price(0.10, 0.01, 0.125, 0.50)
+# Reads the wrong answers. https://developers.openai.com/api/docs/pricing (2026-12-31)
+READER_MODEL = "gpt-5.4-mini"
+MINI = Price(0.75, 0.075, 0.75, 4.50)  # no cache write price listed: the input one
 CAP_USD = 5.0  # for all runs together
 _OVERHEAD_TOKENS = 1000  # what the API adds around our text
 _RATE_LIMIT_WAITS = (2, 5, 15, 30, 60)
@@ -62,25 +76,27 @@ class Reply(BaseModel):
 
 class Llm(Protocol):
     model: str
+    price: Price
 
     def complete(self, request: Request) -> Reply: ...
 
 
-def cost_usd(usage: Usage) -> float:
+def cost_usd(usage: Usage, price: Price = LUNA) -> float:
     plain = usage.input_tokens - usage.cached_tokens - usage.cache_write_tokens
     return (
-        plain * INPUT_USD
-        + usage.cached_tokens * CACHED_USD
-        + usage.cache_write_tokens * CACHE_WRITE_USD
-        + usage.output_tokens * OUTPUT_USD
+        plain * price.input
+        + usage.cached_tokens * price.cached
+        + usage.cache_write_tokens * price.cache_write
+        + usage.output_tokens * price.output
     ) / 1_000_000
 
 
-def worst_case_usd(request: Request) -> float:
+def worst_case_usd(request: Request, price: Price = LUNA) -> float:
     """No call can cost more: a token is at least one byte, and the output is capped."""
     text = request.instructions + request.input + json.dumps(request.schema_)
     tokens = len(text.encode()) + _OVERHEAD_TOKENS
-    return (tokens * CACHE_WRITE_USD + MAX_OUTPUT_TOKENS * OUTPUT_USD) / 1_000_000
+    dearest = max(price.input, price.cache_write)
+    return (tokens * dearest + MAX_OUTPUT_TOKENS * price.output) / 1_000_000
 
 
 class _Ledger(BaseModel):
@@ -152,7 +168,7 @@ class CachedLlm:
             return found, True
         if self._budget is None:
             raise LlmError("no budget: this cache is only for reading")
-        worst = worst_case_usd(request)
+        worst = worst_case_usd(request, self._llm.price)
         self._budget.reserve(worst)
         reply = self._llm.complete(request)  # if it raises, the worst case stays charged
         self._budget.settle(worst, reply.cost_usd)
@@ -181,7 +197,8 @@ def load_api_key(env_file: Path = Path(".env")) -> str:
 class OpenAILlm:
     """The Responses API. Needs the optional `api` library; the client is made on first use."""
 
-    model = MODEL
+    def __init__(self, model: str = MODEL, price: Price = LUNA) -> None:
+        self.model, self.price = model, price
 
     def complete(self, request: Request) -> Reply:
         try:
@@ -191,6 +208,10 @@ class OpenAILlm:
         client = openai.OpenAI(api_key=load_api_key(), max_retries=0, timeout=120)
         started = time.perf_counter()
         for wait in (*_RATE_LIMIT_WAITS, None):
+            # Only the newer model takes the switch that turns cache writes off.
+            extra: dict[str, Any] = (
+                {"prompt_cache_options": {"mode": "explicit"}} if self.model == MODEL else {}
+            )
             try:
                 response = client.responses.create(
                     model=self.model,
@@ -199,7 +220,7 @@ class OpenAILlm:
                     reasoning={"effort": EFFORT},
                     max_output_tokens=MAX_OUTPUT_TOKENS,
                     store=False,
-                    prompt_cache_options={"mode": "explicit"},  # no breakpoints: no cache writes
+                    **extra,
                     text={
                         "format": {
                             "type": "json_schema",
@@ -240,7 +261,7 @@ class OpenAILlm:
             text=response.output_text,
             status=status,
             usage=usage,
-            cost_usd=cost_usd(usage),
+            cost_usd=cost_usd(usage, self.price),
             latency_ms=(time.perf_counter() - started) * 1000,
         )
 
@@ -258,6 +279,7 @@ class FakeLlm:
     """
 
     model = "fake"
+    price = LUNA
 
     def complete(self, request: Request) -> Reply:
         found = re.search(r"^\[1\] (.+?) \(artigos: ([^,)]*)", request.input, re.MULTILINE)

@@ -9,6 +9,7 @@ import pytest
 from br_tax_rag import llm as module
 from br_tax_rag.llm import (
     CAP_USD,
+    LUNA,
     MAX_OUTPUT_TOKENS,
     Budget,
     BudgetExceeded,
@@ -34,6 +35,7 @@ def reply(cost: float = 0.001) -> Reply:
 
 class Counting:
     model = "counting"
+    price = LUNA
 
     def __init__(self, answer: Reply | Exception) -> None:
         self.calls, self.answer = 0, answer
