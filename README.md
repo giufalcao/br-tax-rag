@@ -7,6 +7,8 @@
 
 # br-tax-rag
 
+**English** · [Português](README.pt-BR.md)
+
 **From a simple baseline to a measured system:** a RAG system that answers Brazilian personal income tax questions and cites the law, built on [BR-TaxQA-R](https://huggingface.co/datasets/unicamp-dl/BR-TaxQA-R), by Unicamp.
 
 "Measured" means: an evaluation written before the system, a hypothesis committed before each change, a control, and a test split opened only for the baseline and the final system. **It is not a product and nothing here is tax advice.** It still gets many answers wrong, and what is missing is listed in [Limits and next steps](#limits-and-next-steps).
