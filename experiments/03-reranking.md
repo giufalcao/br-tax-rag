@@ -28,6 +28,14 @@ An arm passes if, question by question on the development split:
 
 If both pass, keep B only if it beats A with an interval above zero. Otherwise keep A, which is simpler.
 
+## Trade-off to report
+
+Added while the run was going, before any result. It does not change the decision rule.
+
+- Gain: the change in article recall@5.
+- Latency: search time per question, without cached scores, on the same machine for each arm.
+- Cost: API cost per question, and what has to be downloaded and run.
+
 ## Result
 
 Pending.
