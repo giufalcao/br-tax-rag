@@ -120,3 +120,15 @@ def test_a_sequence_that_goes_on_shows_the_annex_was_only_a_mention() -> None:
 def test_an_annex_that_runs_a_sequence_of_its_own_keeps_it() -> None:
     text = "Art. 32. Fim. ANEXO II REGULAMENTO GERAL Art. 101. Um. Art. 102. Dois."
     assert numbers(text) == ["32", "101", "102"]
+
+
+def test_the_quote_closing_an_elided_line_does_not_hide_the_next_article() -> None:
+    elided = '"........................ "'
+    text = f"Art. 6 O art. 9 passa a vigorar assim: {elided} Art. 7 Os rendimentos."
+    assert numbers(text) == ["6", "7"]
+
+
+def test_a_quote_that_opens_after_a_line_of_dots_still_marks_a_quotation() -> None:
+    quoted = '"Art. 191 - São (art. 47)."'
+    text = f'de onde se destacam: {quoted} ................ " Art. 225 - Os tributos.'
+    assert numbers(text) == []

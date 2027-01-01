@@ -17,6 +17,8 @@ _LEADS_TO_IT = re.compile(
     r"|(?<!\S)[\"“]\s+)$",  # a quote of its own, not the one that closes the text before
     re.IGNORECASE,
 )
+# A quoted line of dots stands for omitted text: the quote that ends it closes, it opens nothing.
+_ENDS_ELIDED_LINE = re.compile(r"(?<!\S)[\"“]\.{3,}\s*[\"”]\s*\Z")
 # A heading never goes on with a comma: that is a list of legal grounds ("Art. 97, inciso II").
 _OF_ANOTHER = re.compile(
     r"\s*,|\.?\s*d[ao]\s+(?:Lei|Decreto|Medida Provisória|Instrução|Constituição|Código)\b",
@@ -101,7 +103,8 @@ def _headings(text: str) -> list[tuple[int, str]]:
     found: list[tuple[int, str]] = []
     for match in _HEADING.finditer(text):
         before = text[max(0, match.start() - 12) : match.start()]
-        if _LEADS_TO_IT.search(before) or _OF_ANOTHER.match(text, match.end()):
+        elided = _ENDS_ELIDED_LINE.search(text, max(0, match.start() - 600), match.start())
+        if (_LEADS_TO_IT.search(before) and not elided) or _OF_ANOTHER.match(text, match.end()):
             continue
         found.extend((match.start(), number) for number in article_ids(match["number"]))
     return found
