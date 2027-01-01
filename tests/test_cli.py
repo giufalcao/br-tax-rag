@@ -52,8 +52,15 @@ def test_index_then_retrieve_writes_what_evaluate_accepts(
     cli.main(["retrieve", *where, "--out", str(rows)])
     assert [json.loads(line)["question_id"] for line in rows.read_text().splitlines()] == ["001"]
     report = tmp_path / "report.json"
-    cli.main(["evaluate", str(rows), *where[:4], "--out", str(report)])
-    assert json.loads(report.read_text())["metrics"]["doc_recall@5"]["mean"] == 1.0
+    review = tmp_path / "review.json"
+    review.write_text(json.dumps({"overlap_words": 13, "questions": {}}))
+    cli.main(
+        ["evaluate", str(rows), *where[:4], "--leak-review", str(review), "--out", str(report)]
+    )
+    written = json.loads(report.read_text())
+    assert written["metrics"]["doc_recall@5"]["mean"] == 1.0
+    assert written["copy_counts"]["clean"] == 1  # v1 gets the same labels as v2
+    assert written["produced_by"]["predictions_sha256"]
 
 
 def test_retrieving_the_test_split_needs_a_milestone(data_dir: Path, tmp_path: Path) -> None:

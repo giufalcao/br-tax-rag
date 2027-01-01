@@ -224,7 +224,7 @@ def _parse(argv: list[str] | None) -> tuple[argparse.Namespace, argparse.Argumen
                 "--leak-review",
                 type=Path,
                 default=LEAK_REVIEW,
-                help="verdicts on the copied answers of v2",
+                help="verdicts on the copied answers; the question ids are the same in v1 and v2",
             )
             command.add_argument(
                 "--closed-book",
@@ -302,11 +302,9 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
         return
     predictions = load_predictions(args.predictions, {q.id for q in dataset.questions})
     other = "test" if args.split == "dev" else "dev"
-    copy = copy_25 = None
-    if args.dataset == "v2":
-        review = load_review(args.leak_review)
-        copy = label_answers(dataset, review)
-        copy_25 = label_answers(dataset, review, threshold=0.25)
+    # Without verdicts, every doubtful copy is unreviewed and counts as leaked. v2 requires them.
+    reviewed = args.dataset == "v2" or args.leak_review.exists()
+    review = load_review(args.leak_review) if reviewed else {}
     report = evaluate(
         dataset,
         predictions,
@@ -314,17 +312,17 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
         other_ids=split[other],
         closed_book=args.closed_book,
         budget=args.budget,
-        copy=copy,
-        copy_25=copy_25,
+        copy=label_answers(dataset, review),
+        copy_25=label_answers(dataset, review, threshold=0.25),
     )
-    produced = {}
-    if args.dataset == "v2":
-        produced["produced_by"] = {
+    produced = {
+        "produced_by": {
             "predictions_sha256": file_sha256(args.predictions),
             "label_version": LABEL_VERSION,
-            "leak_review_sha256": file_sha256(args.leak_review),
+            "leak_review_sha256": file_sha256(args.leak_review) if reviewed else None,
             "run": read_sidecar(args.predictions),
         }
+    }
     report = {"split": args.split, "milestone": args.milestone, **produced, **report}
     out = args.out or Path("report.json" if args.dataset == "v1" else "report-v2.json")
     out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
