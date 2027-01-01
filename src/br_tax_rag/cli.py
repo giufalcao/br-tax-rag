@@ -176,6 +176,11 @@ def _parse(argv: list[str] | None) -> tuple[argparse.Namespace, argparse.Argumen
                 default=True,
                 help="reorder the first candidates",
             )
+            command.add_argument(
+                "--context-tokens",
+                type=int,
+                help="the model reads the chunks that fit, instead of the first 5",
+            )
             command.add_argument("--candidates", type=int, default=CANDIDATES)
         if name == "index":
             command.add_argument("--embedder", choices=EMBEDDERS, default="bge-m3")
@@ -481,6 +486,7 @@ def _provenance(
     args: argparse.Namespace, index: Index | None, reranker: Reranker | None, depth: int = 0
 ) -> dict[str, Any]:
     """index is None when nothing is searched."""
+    tokens = getattr(args, "context_tokens", None)
     manifest = file_sha256(MANIFESTS[args.dataset])
     found = (
         None
@@ -500,6 +506,7 @@ def _provenance(
             "rerank": reranker.name if reranker else None,
             "candidates": args.candidates,
             "depth": depth,
+            **({} if tokens is None else {"context_tokens": tokens}),
             "exclude_quoting": getattr(args, "exclude_quoting", False),
         }
     )
@@ -529,6 +536,7 @@ def _retrieve(args: argparse.Namespace, dataset: Dataset, ids: list[str]) -> Non
         reranker,
         args.depth,
         args.candidates,
+        args.context_tokens,
     )
     name = "predictions" if args.dataset == "v1" else "predictions-v2"
     out = args.out or Path(f"data/{name}-{args.split}.jsonl")
@@ -558,6 +566,7 @@ def _requests(
         _keywords(args, index),
         reranker,
         candidates=getattr(args, "candidates", CANDIDATES),
+        context_tokens=getattr(args, "context_tokens", None),
     )
     if mode == "oracle":
         rows = zip(questions, found, strict=True)

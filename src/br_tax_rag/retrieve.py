@@ -23,19 +23,25 @@ def search(
     reranker: Reranker | None = None,
     depth: int = 0,
     candidates: int = CANDIDATES,
+    context_tokens: int | None = None,
 ) -> list[tuple[Prediction, list[Chunk]]]:
     """For each question: the row with no answer yet, and the chunks the model would read.
 
     With keywords, the embedding ranking and the keyword ranking are fused.
     The list goes on until it has LAWS distinct laws and at least depth chunks.
+    The model reads the first IN_CONTEXT chunks or, with context_tokens, the first that fit in it.
     """
     queries = embedder.encode([q.text for q in questions])
     texts = [chunk.text for chunk in index.chunks]
+    if context_tokens is not None and any(chunk.tokens is None for chunk in index.chunks):
+        raise ValueError("the index has no token counts")
     results = []
     for question, query in zip(questions, queries, strict=True):
         found: list[Retrieved] = []
         context: list[Chunk] = []
         laws: set[str] = set()
+        used = 0
+        full = False
         ranking = index.rank(query)
         if keywords:
             ranking = fuse([[i for i, _ in ranking], keywords.rank(question.text)])
@@ -44,19 +50,26 @@ def search(
             ranking = reorder(reranker, question.text, texts, order, candidates)
         for position, score in ranking:
             chunk = index.chunks[position]
-            if len(context) < IN_CONTEXT:
-                context.append(chunk)
+            if not full:
+                if context_tokens is None:
+                    full = len(context) == IN_CONTEXT
+                else:
+                    used += chunk.tokens or 0
+                    full = used > context_tokens
+                if not full:
+                    context.append(chunk)
             found.append(
                 Retrieved(
                     doc_id=chunk.doc_id,
                     articles=chunk.articles,
                     score=score,
-                    in_context=len(found) < IN_CONTEXT,
+                    in_context=not full,
                     tokens=chunk.tokens,
                 )
             )
             laws.add(chunk.doc_id)
-            if len(laws) >= LAWS and len(found) >= depth:
+            still_reading = context_tokens is not None and not full
+            if len(laws) >= LAWS and len(found) >= depth and not still_reading:
                 break
         row = Prediction(question_id=question.id, retrieved=found, answer="", citations=[])
         results.append((row, context))
@@ -71,8 +84,11 @@ def retrieve(
     reranker: Reranker | None = None,
     depth: int = 0,
     candidates: int = CANDIDATES,
+    context_tokens: int | None = None,
 ) -> list[Prediction]:
-    found = search(index, questions, embedder, keywords, reranker, depth, candidates)
+    found = search(
+        index, questions, embedder, keywords, reranker, depth, candidates, context_tokens
+    )
     return [row for row, _ in found]
 
 

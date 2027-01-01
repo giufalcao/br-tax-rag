@@ -1,8 +1,10 @@
 from br_tax_rag.chunking import Chunk
+import pytest
+
 from br_tax_rag.data import Question
 from br_tax_rag.embed import FakeEmbedder
 from br_tax_rag.index import Index
-from br_tax_rag.retrieve import oracle_context, retrieve
+from br_tax_rag.retrieve import oracle_context, retrieve, search
 
 
 def question(number: str, text: str) -> Question:
@@ -109,3 +111,19 @@ def test_the_oracle_finds_a_chunk_with_a_header_by_its_position() -> None:
         _asks(("A", "7")), [chunk], {"A": f"Xyz {body}"}, searched, size=2, located=found
     )
     assert context == [chunk, searched[0]]
+
+
+def test_a_token_budget_sets_how_much_the_model_reads() -> None:
+    sized = [c.model_copy(update={"tokens": 10}) for c in index(25, 3).chunks]
+    stored = Index.build(sized, FakeEmbedder())
+    for budget, read in ((70, 7), (75, 7), (30, 3), (None, 5)):
+        [(row, context)] = search(
+            stored, [question("001", "tema0")], FakeEmbedder(), context_tokens=budget
+        )
+        assert len(context) == read
+        assert [r.in_context for r in row.retrieved[: read + 1]] == [True] * read + [False]
+
+
+def test_a_token_budget_needs_an_index_with_token_counts() -> None:
+    with pytest.raises(ValueError, match="no token counts"):
+        search(index(2, 3), [question("001", "tema0")], FakeEmbedder(), context_tokens=70)
