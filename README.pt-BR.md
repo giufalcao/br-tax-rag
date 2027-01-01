@@ -11,16 +11,16 @@
 
 **De uma linha de base simples a um sistema medido:** um sistema de RAG que responde perguntas sobre o Imposto de Renda da Pessoa Física e cita a lei, feito sobre a [BR-TaxQA-R](https://huggingface.co/datasets/unicamp-dl/BR-TaxQA-R), da Unicamp.
 
-"Medido" quer dizer: a avaliação foi escrita antes do sistema, cada mudança teve a hipótese registrada no git antes, há um controle, e o conjunto de teste só foi aberto para a linha de base e para o sistema final. **Isto não é um produto e nada aqui é orientação tributária.** O sistema ainda erra muitas respostas. O que falta está em [Limites e próximos passos](#limites-e-próximos-passos).
+"Medido" quer dizer: a avaliação foi escrita antes do sistema, cada mudança teve a hipótese registrada no git antes, há um controle, e o conjunto de teste só foi aberto para a linha de base e para o sistema final. **Isto não é um produto e nada aqui é orientação tributária.** O sistema ainda erra muitas respostas. Esta é a versão 1. A versão 2 está em andamento. O que falta está em [Limites e próximos passos](#limites-e-próximos-passos).
 
 Feito por [Giulia Falcão](https://giufalcao.vercel.app), Senior ML Engineer.
 
 ## Sumário
 
 1. [O problema](#o-problema)
-2. [Análise exploratória do corpus](#análise-exploratória-do-corpus)
-3. [Resultados](#resultados)
-4. [Da linha de base até hoje](#da-linha-de-base-até-hoje)
+2. [Resultados](#resultados)
+3. [Da linha de base até hoje](#da-linha-de-base-até-hoje)
+4. [Análise exploratória do corpus](#análise-exploratória-do-corpus)
 5. [Arquitetura](#arquitetura)
 6. [Como rodar](#como-rodar)
 7. [Avaliação](#avaliação)
@@ -36,46 +36,17 @@ A base tem 715 perguntas reais, cada uma com uma resposta de referência e suas 
 
 Métrica principal: **F1 de citação de artigo**, que equilibra citar todos os artigos necessários e citar só os necessários. O máximo é 1,0. As notas vêm de regras, não de um modelo.
 
-## Análise exploratória do corpus
-
-Antes de escolher como indexar, eu leio e meço os documentos. Cada medida precisa mudar uma decisão. Os números abaixo são da [reconstrução v2.0 do corpus](https://github.com/eduseiti/br-taxqa-r_v2.0) (CC BY 4.0, de eduseiti).
-
-### O que aprendi
-
-| Pergunta | O que encontrei | O que mudou |
-|---|---|---|
-| A base está inteira? | Na versão original, o Código Civil era só o cabeçalho e a Constituição parava no artigo 24. Alguns pareceres eram outro ato com o mesmo número | Passei para a base reconstruída e medi tudo de novo |
-| O problema continua o mesmo? | As notas caíram. Nos documentos com quase o mesmo texto, a busca dá o mesmo resultado, então o que mudou foi a base, e não a leitura | A base nova é uma nova linha de base |
-| Que estrutura ela tem? | 208 dos 453 documentos têm artigos, 15.813 no total | Cortar nos artigos e manter janelas fixas no resto |
-| Qual o tamanho de um artigo? | Mediana de 429 caracteres, 95% abaixo de 2.543, o maior com 32.566 | A maioria cabe num trecho. Os longos são divididos |
-| Até que nível as referências apontam? | 36% apontam para dentro do artigo, um parágrafo ou inciso | Testar trechos menores |
-| Há texto que compete sem ajudar? | O regulamento revogado de 1999, quase igual ao atual, nunca é citado e ocupa lugar no ranking | Um filtro a testar |
-| A resposta já está na base? | Sim. Alguns pareceres transcrevem o próprio manual de perguntas e respostas | As respostas copiadas são marcadas e ficam fora da nota principal |
-
-### Hipóteses e vereditos
-
-Perguntas de desenvolvimento sem respostas copiadas, com a regra escrita antes de medir. Nota: fração dos artigos citados que chega a um contexto de 2.478 tokens, antes do reranking.
-
-| Hipótese | Nota | Veredito |
-|---|---|---|
-| Controle: janelas fixas | 0,263 | |
-| Escrever o nome da lei em cada trecho ajuda | 0,248 | Rejeitada |
-| Um artigo por trecho ajuda | 0,314 | Aceita |
-| Acrescentar parágrafos e incisos como trechos ajuda mais | 0,314 | Rejeitada: mesma nota, quase três vezes mais trechos |
-
-Em aberto: buscar um trecho pequeno e entregar o artigo inteiro ao modelo, filtrar regulamentos revogados e medir quantas palavras a pergunta e o texto legal têm em comum.
-
 ## Resultados
 
 | Versão | O que mudou | Recall@5 de artigo, dev | F1 de artigo, dev | F1 de artigo, teste | No sistema |
 |---|---|---|---|---|---|
-| Sem busca | o modelo responde de memória | | 0,254 | 0,25 | não |
-| Linha de base | busca por embeddings em trechos de tamanho fixo | 0,371 | 0,342 | 0,34 | `--search dense --no-rerank` |
-| + corte por artigo | trechos cortados nos limites dos artigos | 0,368 | não medido | não medido | **não**, rejeitado |
+| Sem busca | o modelo responde de memória | | 0,255 | 0,25 | não |
+| Linha de base | busca por embeddings em trechos de tamanho fixo | 0,373 | 0,343 | 0,34 | `--search dense --no-rerank` |
+| + corte por artigo | trechos cortados nos limites dos artigos | 0,370 | não medido | não medido | **não**, rejeitado |
 | + BM25 | busca por palavras-chave | 0,380 | não medido | não medido | **não**, rejeitado sozinho |
-| **Atual** | BM25 + reranking de 20 candidatos | **0,411** | **0,371** | **0,40** | sim, é o padrão |
+| **Atual** | BM25 + reranking de 20 candidatos | **0,410** | **0,371** | **0,40** | sim, é o padrão |
 
-Recall@5 é a parcela dos artigos citados que aparece nos 5 trechos que o modelo lê.
+Recall@5 é a parcela dos artigos citados que aparece nos 5 trechos que o modelo lê. Todos os números aqui tiram as [respostas vazadas](#vazamento): 2 no desenvolvimento, nenhuma no teste.
 
 No teste, o atual contra a linha de base, com intervalos de 95% (bootstrap pareado): F1 de artigo +0,067 (+0,021 a +0,117), F1 de lei +0,083 (+0,041 a +0,125) e recall@5 de artigo +0,077 (+0,032 a +0,124).
 
@@ -94,7 +65,38 @@ Cada passo teve a hipótese e a regra de decisão registradas no git antes do c�
 | [03 · Reranking](experiments/03-reranking.md) | mantido, por pouco | a ordenação valeu 0,03 no recall@5 de artigo | ainda vale a pena trabalhar na busca? |
 | [04 · Controle](experiments/04-oracle-control.md) | a busca ainda importa | com os artigos citados em mãos, o F1 de artigo vai de 0,37 para 0,58 | vale. E o modelo e o gabarito limitam o resto |
 
+Os arquivos dos experimentos mostram todas as perguntas do desenvolvimento. Tirar as 2 vazadas não muda nenhum veredito.
+
 ![Ciclo de melhoria: linha de base, classificar erros, ler uma amostra, escrever a hipótese, mudar uma coisa, manter ou desfazer, repetir](assets/improvement-loop.svg)
+
+## Análise exploratória do corpus
+
+Antes de escolher como indexar, eu leio e meço os documentos. Cada medida precisa mudar uma decisão. Este é o trabalho da versão 2, ainda em andamento, sobre a [reconstrução v2.0 do corpus](https://github.com/eduseiti/br-taxqa-r_v2.0) (CC BY 4.0, de eduseiti). Os números dela não se comparam com os resultados acima.
+
+### O que aprendi
+
+| Pergunta | O que encontrei | O que mudou |
+|---|---|---|
+| A base está inteira? | Na base da versão 1, o Código Civil era só o cabeçalho e a Constituição parava no artigo 24. Alguns pareceres eram outro ato com o mesmo número | Passei para a base reconstruída e medi tudo de novo |
+| O problema continua o mesmo? | As notas caíram. Nos documentos com quase o mesmo texto, a busca dá o mesmo resultado, então o que mudou foi a base, e não a leitura | A base nova é uma nova linha de base |
+| Que estrutura ela tem? | 208 dos 453 documentos têm artigos, 15.813 no total | Cortar nos artigos e manter janelas fixas no resto |
+| Qual o tamanho de um artigo? | Mediana de 429 caracteres, 95% abaixo de 2.543, o maior com 32.566 | A maioria cabe num trecho. Os longos são divididos |
+| Até que nível as referências apontam? | 36% apontam para dentro do artigo, um parágrafo ou inciso | Testar trechos menores |
+| Há texto que compete sem ajudar? | O regulamento revogado de 1999, quase igual ao atual, nunca é citado e ocupa lugar no ranking | Um filtro a testar |
+| A resposta já está na base? | Sim. Alguns pareceres transcrevem o próprio manual de perguntas e respostas | As respostas copiadas são marcadas e [ficam fora da nota principal](#vazamento) |
+
+### Hipóteses e vereditos
+
+Perguntas de desenvolvimento sem respostas copiadas, com a regra escrita antes de medir. Nota: fração dos artigos citados que chega a um contexto de 2.478 tokens, antes do reranking.
+
+| Hipótese | Nota | Veredito |
+|---|---|---|
+| Controle: janelas fixas | 0,263 | |
+| Escrever o nome da lei em cada trecho ajuda | 0,248 | Rejeitada |
+| Um artigo por trecho ajuda | 0,314 | Aceita |
+| Acrescentar parágrafos e incisos como trechos ajuda mais | 0,314 | Rejeitada: mesma nota, quase três vezes mais trechos |
+
+Em aberto: buscar um trecho pequeno e entregar o artigo inteiro ao modelo, filtrar regulamentos revogados e medir quantas palavras a pergunta e o texto legal têm em comum.
 
 ## Arquitetura
 
@@ -173,6 +175,24 @@ O corte em 5, 10 ou 20 conta leis distintas nas notas de lei e trechos recuperad
 
 </details>
 
+### Vazamento
+
+As perguntas vêm do manual de perguntas e respostas da Receita. O manual não é indexado, mas alguns pareceres o transcrevem, e o próprio manual copia leis. Então a resposta pode estar dentro da base. Cada resposta de referência é marcada pelo quanto dela foi copiado:
+
+1. **Detectar.** Sequências de 13 palavras iguais às da base, o corte da [análise de contaminação do GPT-3](https://arxiv.org/abs/2005.14165). A resposta conta como copiada quando pelo menos metade dela está coberta.
+2. **Classificar.** Copiar uma lei ou um ato normativo é o que a busca deve achar. Copiar o manual por meio de um parecer é vazamento.
+3. **Ler o que as regras não decidem.** Os vereditos estão em [configs/leak_review_v2.json](configs/leak_review_v2.json). Um modelo (Claude) os leu a partir de trechos, não uma pessoa. Foram lidos na base v2.0 e conferidos nesta.
+4. **Mostrar os dois.** A nota principal tira as cópias vazadas e as não lidas. A nota completa fica ao lado.
+
+| Divisão | Limpa | Copia uma lei | Copia o ato de origem | Vazada |
+|---|---|---|---|---|
+| Desenvolvimento, 501 | 435 | 39 | 25 | 2 |
+| Teste, 214 | 189 | 15 | 10 | 0 |
+
+Nenhuma resposta do teste vazou, e as notas do teste são as mesmas com o corte em um quarto. Uma resposta reescrita com outras palavras não é pega. Cada relatório grava o hash das respostas avaliadas, a versão da regra de marcação e o hash dos vereditos.
+
+Referências: [Lewis et al.](https://arxiv.org/abs/2008.02637), sobre a sobreposição entre perguntas e dados de treino, e [Kapoor e Narayanan](https://arxiv.org/abs/2207.07048), sobre vazamento em pesquisa com aprendizado de máquina.
+
 ## Decisões
 
 **Eu usaria a versão atual, e não a deixaria responder sozinha a um contribuinte.** Ela cita melhor que a linha de base em perguntas nas quais não foi ajustada. Com F1 de artigo de 0,40, uma pessoa ainda precisa conferir a fonte.
@@ -236,8 +256,8 @@ Escritas para o desenvolvimento (501 perguntas) antes da linha de base, para eu 
 
 | Ideia | Por que aqui | Fonte |
 |---|---|---|
-| Cortar os trechos seguindo a estrutura da lei e escrever a lei e o artigo em cada um | Hoje um trecho é buscado sem saber de que lei veio | [Prior et al.](https://arxiv.org/abs/2605.19806), [Contextual Retrieval](https://www.anthropic.com/engineering/contextual-retrieval) |
-| Rodar este sistema na v2.0 reconstruída da base | Ela tem o texto completo de normas que aqui estão incompletas | [eduseiti/br-taxqa-r_v2.0](https://github.com/eduseiti/br-taxqa-r_v2.0) |
+| **Em andamento (v2):** cortar os trechos seguindo a estrutura da lei | Hoje um trecho é buscado sem saber de que lei veio | [Prior et al.](https://arxiv.org/abs/2605.19806), [Contextual Retrieval](https://www.anthropic.com/engineering/contextual-retrieval) |
+| **Em andamento (v2):** rodar este sistema na v2.0 reconstruída da base | Ela tem o texto completo de normas que aqui estão incompletas | [eduseiti/br-taxqa-r_v2.0](https://github.com/eduseiti/br-taxqa-r_v2.0) |
 | Buscar com uma resposta hipotética (HyDE) | As pessoas perguntam com palavras do dia a dia, a lei responde com as dela | [Gao et al.](https://arxiv.org/abs/2212.10496) |
 | Avaliar as respostas fato por fato | Regras não sabem se uma resposta está completa | |
 

@@ -11,16 +11,16 @@
 
 **From a simple baseline to a measured system:** a RAG system that answers Brazilian personal income tax questions and cites the law, built on [BR-TaxQA-R](https://huggingface.co/datasets/unicamp-dl/BR-TaxQA-R), by Unicamp.
 
-"Measured" means: an evaluation written before the system, a hypothesis committed before each change, a control, and a test split opened only for the baseline and the final system. **It is not a product and nothing here is tax advice.** It still gets many answers wrong. What is missing is in [Limits and next steps](#limits-and-next-steps).
+"Measured" means: an evaluation written before the system, a hypothesis committed before each change, a control, and a test split opened only for the baseline and the final system. **It is not a product and nothing here is tax advice.** It still gets many answers wrong. This is version 1. Version 2 is in progress. What is missing is in [Limits and next steps](#limits-and-next-steps).
 
 Built by [Giulia Falcão](https://giufalcao.vercel.app), Senior ML Engineer.
 
 ## Contents
 
 1. [The problem](#the-problem)
-2. [Exploratory corpus analysis](#exploratory-corpus-analysis)
-3. [Results](#results)
-4. [From baseline to current](#from-baseline-to-current)
+2. [Results](#results)
+3. [From baseline to current](#from-baseline-to-current)
+4. [Exploratory corpus analysis](#exploratory-corpus-analysis)
 5. [Architecture](#architecture)
 6. [How to run](#how-to-run)
 7. [Evaluation](#evaluation)
@@ -36,46 +36,17 @@ The dataset has 715 real questions, each with a reference answer and its legal s
 
 Main metric: **article citation F1**, which balances citing every article that is needed against citing only what is needed. 1.0 is perfect. Scores come from rules, not from a model.
 
-## Exploratory corpus analysis
-
-Before choosing how to index, I read and measure the documents. Each measurement has to change a decision. The numbers below are from the [v2.0 rebuild of the corpus](https://github.com/eduseiti/br-taxqa-r_v2.0) (CC BY 4.0, by eduseiti).
-
-### What I learned
-
-| Question | What I found | What it changed |
-|---|---|---|
-| Is the corpus whole? | In the original version the Civil Code was only its heading and the Constitution stopped at article 24. Some rulings were a different act with the same number | I moved to the rebuilt corpus and measured everything again |
-| Is it the same problem after that? | Scores dropped. On the documents whose text stayed about the same, search gives the same result, so the corpus changed and the reading did not | The new corpus is a new baseline |
-| What structure does it have? | 208 of 453 documents have articles, 15,813 in total | Cut at articles, and keep fixed windows for the rest |
-| How big is an article? | Median 429 characters, 95% under 2,543, the largest 32,566 | Most fit in one passage. The long ones are split |
-| How fine do the references point? | 36% point inside an article, to a paragraph or item | Test finer passages |
-| Does text compete without helping? | The revoked 1999 tax regulation, almost a twin of the current one, is never cited and takes places in the ranking | A filter to test |
-| Is the answer already in the corpus? | Yes. Some rulings quote the questions and answers manual itself | Copied answers are labelled and left out of the main score |
-
-### Hypotheses and verdicts
-
-Development questions without copied answers, each rule written before measuring. Score: share of the cited articles that reach a context of 2,478 tokens, before reranking.
-
-| Hypothesis | Score | Verdict |
-|---|---|---|
-| Control: fixed windows | 0.263 | |
-| Naming the law on each passage helps | 0.248 | Rejected |
-| One article per passage helps | 0.314 | Accepted |
-| Adding paragraphs and items as passages helps more | 0.314 | Rejected: same score, almost three times the passages |
-
-Still open: retrieving a small passage and handing the model the whole article, filtering revoked regulations, and measuring how many words questions and legal text share.
-
 ## Results
 
 | Version | What changed | Article recall@5, dev | Article F1, dev | Article F1, test | In the system |
 |---|---|---|---|---|---|
-| No search | the model answers from memory | | 0.254 | 0.25 | no |
-| Baseline | embedding search over fixed-size passages | 0.371 | 0.342 | 0.34 | `--search dense --no-rerank` |
-| + article cut | passages cut at article boundaries | 0.368 | not measured | not measured | **no**, rejected |
+| No search | the model answers from memory | | 0.255 | 0.25 | no |
+| Baseline | embedding search over fixed-size passages | 0.373 | 0.343 | 0.34 | `--search dense --no-rerank` |
+| + article cut | passages cut at article boundaries | 0.370 | not measured | not measured | **no**, rejected |
 | + BM25 | keyword search added | 0.380 | not measured | not measured | **no**, rejected alone |
-| **Current** | BM25 + reranking of 20 candidates | **0.411** | **0.371** | **0.40** | yes, default |
+| **Current** | BM25 + reranking of 20 candidates | **0.410** | **0.371** | **0.40** | yes, default |
 
-Recall@5 is the share of cited articles found in the 5 passages the model reads.
+Recall@5 is the share of cited articles found in the 5 passages the model reads. All numbers here leave out the [leaked answers](#leakage): 2 in development, none in test.
 
 On the test split, current over baseline, with 95% intervals (paired bootstrap): article F1 +0.067 (+0.021 to +0.117), law F1 +0.083 (+0.041 to +0.125) and article recall@5 +0.077 (+0.032 to +0.124).
 
@@ -94,7 +65,38 @@ Each step had its hypothesis and decision rule committed before the code.
 | [03 · Reranking](experiments/03-reranking.md) | kept, narrowly | ordering was worth 0.03 in article recall@5 | is it still worth working on search? |
 | [04 · Control](experiments/04-oracle-control.md) | search still matters | with the cited articles in hand, article F1 goes from 0.37 to 0.58 | yes. And the model and the references limit the rest |
 
+The experiment files report all development questions. Leaving out the 2 leaked ones changes no verdict.
+
 ![Improvement loop: baseline, classify errors, read a sample, write a hypothesis, change one thing, keep or undo, repeat](assets/improvement-loop.svg)
+
+## Exploratory corpus analysis
+
+Before choosing how to index, I read and measure the documents. Each measurement has to change a decision. This is the work of version 2, still in progress, on the [v2.0 rebuild of the corpus](https://github.com/eduseiti/br-taxqa-r_v2.0) (CC BY 4.0, by eduseiti). Its numbers don't compare with the results above.
+
+### What I learned
+
+| Question | What I found | What it changed |
+|---|---|---|
+| Is the corpus whole? | In the version 1 corpus the Civil Code was only its heading and the Constitution stopped at article 24. Some rulings were a different act with the same number | I moved to the rebuilt corpus and measured everything again |
+| Is it the same problem after that? | Scores dropped. On the documents whose text stayed about the same, search gives the same result, so the corpus changed and the reading did not | The new corpus is a new baseline |
+| What structure does it have? | 208 of 453 documents have articles, 15,813 in total | Cut at articles, and keep fixed windows for the rest |
+| How big is an article? | Median 429 characters, 95% under 2,543, the largest 32,566 | Most fit in one passage. The long ones are split |
+| How fine do the references point? | 36% point inside an article, to a paragraph or item | Test finer passages |
+| Does text compete without helping? | The revoked 1999 tax regulation, almost a twin of the current one, is never cited and takes places in the ranking | A filter to test |
+| Is the answer already in the corpus? | Yes. Some rulings quote the questions and answers manual itself | Copied answers are labelled and [left out of the main score](#leakage) |
+
+### Hypotheses and verdicts
+
+Development questions without copied answers, each rule written before measuring. Score: share of the cited articles that reach a context of 2,478 tokens, before reranking.
+
+| Hypothesis | Score | Verdict |
+|---|---|---|
+| Control: fixed windows | 0.263 | |
+| Naming the law on each passage helps | 0.248 | Rejected |
+| One article per passage helps | 0.314 | Accepted |
+| Adding paragraphs and items as passages helps more | 0.314 | Rejected: same score, almost three times the passages |
+
+Still open: retrieving a small passage and handing the model the whole article, filtering revoked regulations, and measuring how many words questions and legal text share.
 
 ## Architecture
 
@@ -173,6 +175,24 @@ The cut at 5, 10 or 20 counts distinct laws for law scores and retrieved passage
 
 </details>
 
+### Leakage
+
+The questions come from the tax authority's manual of questions and answers. The manual is not indexed, but some rulings quote it, and the manual itself copies laws. So the answer can be sitting in the corpus. Every reference answer is labelled by how much of it is copied:
+
+1. **Detect.** Runs of 13 words equal to the corpus, the threshold of the [GPT-3 contamination analysis](https://arxiv.org/abs/2005.14165). An answer counts as copied when at least half of it is covered.
+2. **Classify.** Copying a law or a legal act is what search should find. Copying the manual through a ruling is leakage.
+3. **Read what the rules can't settle.** The verdicts are in [configs/leak_review_v2.json](configs/leak_review_v2.json). A model (Claude) read them from excerpts, not a person. They were read on the v2.0 corpus and checked against this one.
+4. **Report both.** The main score leaves out leaked and unread copies. The full score stays next to it.
+
+| Split | Clean | Copies a law | Copies a source act | Leaked |
+|---|---|---|---|---|
+| Development, 501 | 435 | 39 | 25 | 2 |
+| Test, 214 | 189 | 15 | 10 | 0 |
+
+No test answer leaked, and the test scores are the same with the threshold at a quarter. An answer reworded with other words is not caught. Each report records the hash of the predictions it scored, the labelling version and the hash of the verdicts.
+
+Background: [Lewis et al.](https://arxiv.org/abs/2008.02637) on overlap between questions and training data, and [Kapoor and Narayanan](https://arxiv.org/abs/2207.07048) on leakage in machine learning research.
+
 ## Decisions
 
 **I would use the current version, and I would not let it answer a taxpayer alone.** It cites better than the baseline on questions it was not tuned on. At 0.40 article F1, a person still has to check the source.
@@ -236,8 +256,8 @@ Written for the development split (501 questions) before the baseline, so I can'
 
 | Idea | Why here | Source |
 |---|---|---|
-| Cut passages along the structure of the law, and write the law and article on each one | Today a passage is searched without knowing which law it came from | [Prior et al.](https://arxiv.org/abs/2605.19806), [Contextual Retrieval](https://www.anthropic.com/engineering/contextual-retrieval) |
-| Run this system on the rebuilt v2.0 of the dataset | It has the full text of norms that are incomplete here | [eduseiti/br-taxqa-r_v2.0](https://github.com/eduseiti/br-taxqa-r_v2.0) |
+| **In progress (v2):** cut passages along the structure of the law | Today a passage is searched without knowing which law it came from | [Prior et al.](https://arxiv.org/abs/2605.19806), [Contextual Retrieval](https://www.anthropic.com/engineering/contextual-retrieval) |
+| **In progress (v2):** run this system on the rebuilt v2.0 of the dataset | It has the full text of norms that are incomplete here | [eduseiti/br-taxqa-r_v2.0](https://github.com/eduseiti/br-taxqa-r_v2.0) |
 | Search with a hypothetical answer (HyDE) | People ask in everyday words, the law answers in its own | [Gao et al.](https://arxiv.org/abs/2212.10496) |
 | Score answers fact by fact | Rules can't tell if an answer is complete | |
 
