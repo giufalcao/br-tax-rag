@@ -37,4 +37,17 @@ Copied answers (see configs/leak_review_v2.json): the decision rule is applied t
 
 ## Result
 
-Pending.
+Development questions without leak (377), hybrid search without reranker, 2,478 tokens.
+
+| Arm | Passages | Article recall in budget | Change against arm 0, 95% | Document recall@5 |
+|---|---|---|---|---|
+| 0 fixed | 9,869 | 0.263 | | 0.554 |
+| 1 fixed-header | 9,869 | 0.248 | -0.037 to +0.007 | 0.549 |
+| 2 one-article | 20,816 | 0.314 | +0.022 to +0.081 | 0.574 |
+| 3 multi | 58,762 | 0.314 | +0.021 to +0.083 | 0.587 |
+
+Arms 2 and 3 pass; arm 1 does not. The interval between 2 and 3 includes zero (-0.019 to +0.020), so by the rule the one with fewer passages wins: **arm 2**. The same holds with the copy threshold at 25%.
+
+Hypothesis 1 (the header helps) was not confirmed, 2 (cutting by article) was, 3 (finer units on top) was not.
+
+Reranker on arms 2 and 3: 30 candidates (at most 19 passages fit the budget). Pending.
