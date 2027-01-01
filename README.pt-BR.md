@@ -11,7 +11,7 @@
 
 **De uma linha de base simples a um sistema medido:** um sistema de RAG que responde perguntas sobre o Imposto de Renda da Pessoa Física e cita a lei, feito sobre a [BR-TaxQA-R](https://huggingface.co/datasets/unicamp-dl/BR-TaxQA-R), da Unicamp.
 
-"Medido" quer dizer: a avaliação foi escrita antes do sistema, cada mudança teve a hipótese commitada antes, há um controle, e o conjunto de teste só foi aberto para a linha de base e para o sistema final. **Isto não é um produto e nada aqui é orientação tributária.** O sistema ainda erra muitas respostas, e o que falta está em [Limites e próximos passos](#limites-e-próximos-passos).
+"Medido" quer dizer: a avaliação foi escrita antes do sistema, cada mudança teve a hipótese registrada no git antes, há um controle, e o conjunto de teste só foi aberto para a linha de base e para o sistema final. **Isto não é um produto e nada aqui é orientação tributária.** O sistema ainda erra muitas respostas. O que falta está em [Limites e próximos passos](#limites-e-próximos-passos).
 
 Feito por [Giulia Falcão](https://giufalcao.vercel.app), Senior ML Engineer.
 
@@ -29,7 +29,7 @@ Feito por [Giulia Falcão](https://giufalcao.vercel.app), Senior ML Engineer.
 
 ## O problema
 
-Alguém pergunta, em português do dia a dia, se pode deduzir uma despesa. O sistema precisa responder e citar a lei e o artigo por trás da resposta. Uma resposta fluente não basta: tem que chegar à lei certa, ao artigo certo e ao número certo. Se errar, a pessoa deduz o que não pode, ou deixa dinheiro na mesa.
+Alguém pergunta, em português do dia a dia, se pode deduzir uma despesa. O sistema precisa responder e citar a lei e o artigo por trás da resposta. Uma resposta fluente não basta. Tem que chegar à lei certa, ao artigo certo e ao número certo. Se errar, a pessoa deduz o que não pode, ou paga mais imposto do que devia.
 
 A base tem 715 perguntas reais, cada uma com uma resposta de referência e suas fontes legais, e 461 textos legais. Separei as perguntas em 501 para desenvolvimento e 214 para teste.
 
@@ -47,7 +47,7 @@ Métrica principal: **F1 de citação de artigo**, que equilibra citar todos os 
 
 Recall@5 é a parcela dos artigos citados que aparece nos 5 trechos que o modelo lê.
 
-No teste, o atual contra a linha de base, com intervalos de 95% (bootstrap pareado): F1 de artigo +0,067 (+0,021 a +0,117); F1 de lei +0,083 (+0,041 a +0,125); recall@5 de artigo +0,077 (+0,032 a +0,124).
+No teste, o atual contra a linha de base, com intervalos de 95% (bootstrap pareado): F1 de artigo +0,067 (+0,021 a +0,117), F1 de lei +0,083 (+0,041 a +0,125) e recall@5 de artigo +0,077 (+0,032 a +0,124).
 
 ![Resultados no teste por versão](assets/results.svg)
 
@@ -55,7 +55,7 @@ No teste, o atual contra a linha de base, com intervalos de 95% (bootstrap parea
 
 ## Da linha de base até hoje
 
-Cada passo teve a hipótese e a regra de decisão commitadas antes do código.
+Cada passo teve a hipótese e a regra de decisão registradas no git antes do código.
 
 | Passo | Veredito | O que ensinou | Por que levou ao próximo |
 |---|---|---|---|
@@ -106,7 +106,7 @@ uv run br-tax-rag compare antes.json depois.json   # dois relatórios, pergunta 
 uv run pytest
 ```
 
-A linha de base foi medida com `--search dense --no-rerank`; acrescente isso em `retrieve` e `answer` para reproduzir. O `download` busca os arquivos numa revisão fixa e confere os hashes. O `answer` precisa de `OPENAI_API_KEY` no ambiente ou no `.env` e para num teto de US$ 5. Use `--mode closed-book` para a rodada sem busca, e acrescente `--closed-book` na hora de avaliar.
+A linha de base foi medida com `--search dense --no-rerank`. Acrescente isso em `retrieve` e `answer` para reproduzir. O `download` busca os arquivos numa revisão fixa e confere os hashes. O `answer` precisa de `OPENAI_API_KEY` no ambiente ou no `.env` e para num teto de US$ 5. Use `--mode closed-book` para a rodada sem busca, e acrescente `--closed-book` na hora de avaliar.
 
 <details>
 <summary>Arquivo de respostas</summary>
@@ -163,17 +163,17 @@ Os tempos de busca são medianas de 20 perguntas do desenvolvimento, sem cache, 
 | Uma pessoa lê a resposta e confere a fonte | **Atual** | cita melhor, e 2 s são aceitáveis |
 | Uma busca que precisa responder em menos de um segundo | **Linha de base** | só o reranker já passa disso |
 
-Reordenar 20 candidatos em vez de 50 foi uma escolha feita depois de olhar o desenvolvimento. Nos 5 e 10 primeiros trechos não há diferença clara; nos 20 primeiros, 50 candidatos se saem melhor.
+Reordenar 20 candidatos em vez de 50 foi uma escolha feita depois de olhar o desenvolvimento. Nos 5 e 10 primeiros trechos não há diferença clara. Nos 20 primeiros, 50 candidatos se saem melhor.
 
-### Trocas
+### O que cada escolha custa
 
 | Decisão | Por quê | Do que abro mão |
 |---|---|---|
 | As notas oficiais vêm só de regras | O mesmo arquivo sempre gera o mesmo relatório, sem custo | Regras não sabem se uma resposta em texto livre está completa |
-| Separar por pergunta, não por grupo ligado | As perguntas ligadas formam um grupo de 226, maior que o teste inteiro | Algumas perguntas do teste têm uma ligada no desenvolvimento, então as duas notas são informadas |
+| Separar por pergunta, não por grupo ligado | As perguntas ligadas formam um grupo de 226, maior que o teste inteiro | Algumas perguntas do teste têm uma ligada no desenvolvimento, então o relatório dá a nota dos dois grupos separadamente |
 | Notas de lei contam leis distintas | Numa simulação, cortar as leis em mais trechos mudava o recall do mesmo ranking | Notas de lei e de artigo não se comparam no mesmo k |
 | Data de norma não conta como valor da resposta | "Lei 9.250, de 1995" era lido como algo que a resposta precisava conter | É um padrão de texto, e uma forma nunca vista pode escapar |
-| Teste usado duas vezes | Uma para a linha de base, outra para o sistema atual | Retorno mais lento no número que importa |
+| Teste usado duas vezes | Uma para a linha de base, outra para o sistema atual | Demoro mais a saber o número que importa |
 
 ### Metas
 
@@ -192,14 +192,14 @@ Escritas para o desenvolvimento (501 perguntas) antes da linha de base, para eu 
 
 - A cópia de algumas normas na base está incompleta. O Código Civil é só o cabeçalho, a Constituição para no art. 24, e algumas entradas são o menu de um site ou um índice no lugar da norma. No desenvolvimento, 79 dos 90 pares de lei e artigo citados que nenhum trecho carrega vêm disso, então nenhuma busca os alcança. Mantenho o corpus como foi publicado.
 - Regras não dizem se uma resposta em texto livre está completa ou correta. Uma exceção omitida, sem número, passa despercebida.
-- Algumas perguntas têm mais de 5 leis no gabarito, então um sistema perfeito chega a 0,964 de recall@5 por documento no desenvolvimento.
+- Algumas perguntas citam mais de 5 leis, então um sistema perfeito chega a 0,964 de recall@5 por documento no desenvolvimento.
 - Datas de norma são ignoradas por padrão de texto. Uma forma não vista nos dados pode ser lida como valor, e alguns documentos numerados podem perder uma data verdadeira.
-- A parcela de valores de referência não pune um chute errado. Leia junto com quantos valores informados são de referência.
-- A linha de base no teste foi rotulada antes de uma correção que mudou um rótulo de artigo em um trecho.
+- Achar os valores de referência não pune um número errado a mais. Leia essa nota junto com quantos dos números informados estão certos.
+- Depois que a linha de base rodou no teste, corrigi o número de artigo anotado em um trecho.
 - A busca cobre só os documentos que a base cita, o que é mais fácil que procurar em toda a legislação tributária.
 - O modelo é chamado pelo nome, não por uma versão fixa.
-- precision@k divide pelo que foi devolvido, então devolver menos que k não é penalizado.
-- Um sistema que não rotula os trechos com artigos tira zero por artigo.
+- A precisão da busca conta só o que voltou, então devolver poucos resultados não é punido.
+- Um sistema que não diz quais artigos os seus trechos contêm tira zero em artigo.
 - Referências a leis sem o ano podem ser ambíguas e ficam sem resolver.
 
 **Próximos passos**

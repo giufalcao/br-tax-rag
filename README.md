@@ -11,7 +11,7 @@
 
 **From a simple baseline to a measured system:** a RAG system that answers Brazilian personal income tax questions and cites the law, built on [BR-TaxQA-R](https://huggingface.co/datasets/unicamp-dl/BR-TaxQA-R), by Unicamp.
 
-"Measured" means: an evaluation written before the system, a hypothesis committed before each change, a control, and a test split opened only for the baseline and the final system. **It is not a product and nothing here is tax advice.** It still gets many answers wrong, and what is missing is listed in [Limits and next steps](#limits-and-next-steps).
+"Measured" means: an evaluation written before the system, a hypothesis committed before each change, a control, and a test split opened only for the baseline and the final system. **It is not a product and nothing here is tax advice.** It still gets many answers wrong. What is missing is in [Limits and next steps](#limits-and-next-steps).
 
 Built by [Giulia Falcão](https://giufalcao.vercel.app), Senior ML Engineer.
 
@@ -29,7 +29,7 @@ Built by [Giulia Falcão](https://giufalcao.vercel.app), Senior ML Engineer.
 
 ## The problem
 
-Given a taxpayer's question in everyday Portuguese, answer it and cite the law and the article behind the answer. A fluent answer isn't enough: it has to reach the right law, the right article and the right number. Get it wrong and the person deducts what they can't, or leaves money behind.
+Given a taxpayer's question in everyday Portuguese, answer it and cite the law and the article behind the answer. A fluent answer isn't enough. It has to reach the right law, the right article and the right number. Get it wrong and the person deducts what they can't, or leaves money behind.
 
 The dataset has 715 real questions, each with a reference answer and its legal sources, and 461 legal texts. I split the questions into 501 for development and 214 for test.
 
@@ -47,7 +47,7 @@ Main metric: **article citation F1**, which balances citing every article that i
 
 Recall@5 is the share of cited articles found in the 5 passages the model reads.
 
-On the test split, current over baseline, with 95% intervals (paired bootstrap): article F1 +0.067 (+0.021 to +0.117); law F1 +0.083 (+0.041 to +0.125); article recall@5 +0.077 (+0.032 to +0.124).
+On the test split, current over baseline, with 95% intervals (paired bootstrap): article F1 +0.067 (+0.021 to +0.117), law F1 +0.083 (+0.041 to +0.125) and article recall@5 +0.077 (+0.032 to +0.124).
 
 ![Test results by version](assets/results.svg)
 
@@ -106,7 +106,7 @@ uv run br-tax-rag compare before.json after.json   # two reports, question by qu
 uv run pytest
 ```
 
-The baseline was measured with `--search dense --no-rerank`; add it to `retrieve` and `answer` to reproduce them. `download` fetches the files at a pinned revision and checks their hashes. `answer` needs `OPENAI_API_KEY` in the environment or in `.env`, and stops at a US$ 5 cap. Use `--mode closed-book` for the run without search, and add `--closed-book` when you evaluate it.
+The baseline was measured with `--search dense --no-rerank`. Add it to `retrieve` and `answer` to reproduce them. `download` fetches the files at a pinned revision and checks their hashes. `answer` needs `OPENAI_API_KEY` in the environment or in `.env`, and stops at a US$ 5 cap. Use `--mode closed-book` for the run without search, and add `--closed-book` when you evaluate it.
 
 <details>
 <summary>Predictions file</summary>
@@ -139,7 +139,7 @@ Any system writes one JSON line per question. The evaluation reads that file and
 <details>
 <summary>How the scores are computed</summary>
 
-The cut at 5, 10 or 20 counts distinct laws for law scores and retrieved passages for article scores, so the two are not comparable at the same k. A short result list can lower the law scores, and the report shows how many distinct laws came back. For nDCG, a passage takes one position for each gold law or article it brings for the first time, and 1.0 means all of them came first. The report also shows the mean number of articles per passage: check it before comparing systems that cut the laws differently.
+The cut at 5, 10 or 20 counts distinct laws for law scores and retrieved passages for article scores, so the two are not comparable at the same k. A short result list can lower the law scores, and the report shows how many distinct laws came back. For nDCG, a passage takes one position for each reference law or article it brings for the first time, and 1.0 means all of them came first. The report also shows the mean number of articles per passage: check it before comparing systems that cut the laws differently.
 
 </details>
 
@@ -163,14 +163,14 @@ Search times are medians of 20 development questions, uncached, on an Apple Sili
 | A person reads the answer and checks the source | **Current** | better citations, and 2 s are acceptable |
 | A search that must answer in under a second | **Baseline** | the reranker alone takes longer than that |
 
-Reranking 20 candidates instead of 50 was chosen after looking at development results. In the first 5 and 10 passages there is no clear difference; at 20 passages, 50 candidates do better.
+Reranking 20 candidates instead of 50 was chosen after looking at development results. In the first 5 and 10 passages there is no clear difference. At 20 passages, 50 candidates do better.
 
 ### Trade-offs
 
 | Decision | Why | What I give up |
 |---|---|---|
 | Official scores come only from rules | The same file always gives the same report, at no cost | Rules can't tell if a free-text answer is complete |
-| Split by question, not by linked group | Linked questions form one group of 226, larger than the whole test set | Some test questions have a linked one in development, so both scores are reported |
+| Split by question, not by linked group | Linked questions form one group of 226, larger than the whole test set | Some test questions have a linked one in development, so the report scores the two groups separately |
 | Law scores count distinct laws | In a simulation, cutting laws into more passages changed the recall of the same ranking | Law and article scores aren't comparable at the same k |
 | Norm dates don't count as answer values | "Lei 9.250, de 1995" was read as something the answer had to contain | It is a text pattern, and an unseen form can slip through |
 | Test split used twice | Once for the baseline, once for the current system | Slower feedback on the number that counts |
@@ -192,14 +192,14 @@ Written for the development split (501 questions) before the baseline, so I can'
 
 - The dataset's copy of some norms is incomplete. The Civil Code is only its header, the Constitution stops at article 24, and a few entries are a website menu or an index instead of the norm. In development, 79 of the 90 cited law and article pairs that no passage carries come from this, so no search can reach them. I keep the corpus as published.
 - Rules don't tell whether a free-text answer is complete or correct. An omitted exception with no number in it goes unnoticed.
-- Some questions have more than 5 gold laws, so a perfect system reaches 0.964 in document recall@5 on the development split.
+- Some questions cite more than 5 laws, so a perfect system reaches 0.964 in document recall@5 on the development split.
 - Norm dates are skipped by pattern. A form not seen in the data can be read as a value, and some numbered documents can lose a real date.
-- The share of gold values doesn't punish a wrong guess. Read it next to how many stated values are gold.
-- The baseline on the test split was labelled before a fix that changed one article label in one passage.
+- Finding the reference values doesn't punish a wrong extra number. Read that score next to how many of the stated numbers are right.
+- After the baseline ran on the test split, I fixed the article number recorded for one passage.
 - The search covers only the documents the dataset cites, which is easier than searching all tax law.
 - The model is called by name, not by a pinned version.
-- precision@k divides by what was returned, so returning fewer than k is not penalised.
-- A system that doesn't label passages with articles scores zero by article.
+- Search precision counts only what came back, so returning few results isn't punished.
+- A system that doesn't say which articles its passages hold scores zero on articles.
 - Law references without the year can be ambiguous and stay unresolved.
 
 **Next**
