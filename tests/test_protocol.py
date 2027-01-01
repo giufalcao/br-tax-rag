@@ -10,8 +10,7 @@ from typing import Any
 
 import pytest
 
-from br_tax_rag import provenance
-from br_tax_rag import cli
+from br_tax_rag import cli, provenance
 from br_tax_rag.data import Dataset, Question
 from br_tax_rag.index import Index
 from br_tax_rag.predictions import Prediction
