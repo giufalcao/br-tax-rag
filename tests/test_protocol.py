@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from br_tax_rag import provenance
 from br_tax_rag import cli
 from br_tax_rag.data import Dataset, Question
 from br_tax_rag.index import Index
@@ -197,3 +198,13 @@ def test_the_reproduction_script_fails_on_different_reports(
 
     assert done.returncode == 1
     assert "differ" in done.stderr
+
+
+def test_an_image_without_git_says_the_commit_it_was_built_from(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(provenance, "_git", lambda *args: None)
+    monkeypatch.setenv("BR_TAX_RAG_COMMIT", "abc123")
+    assert provenance.code_version() == {"commit": "abc123", "dirty": None}
+    monkeypatch.setenv("BR_TAX_RAG_COMMIT", "")
+    assert provenance.code_version() == {"commit": None, "dirty": None}

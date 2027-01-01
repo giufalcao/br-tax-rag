@@ -1,4 +1,5 @@
-# Both services run with no network. Only the image build downloads anything.
+# demo and test run with no network. app is the real system: it downloads the data and the models
+# once, and calls the API only in `answer`.
 services:
   demo:
     build: .
@@ -7,3 +8,17 @@ services:
     build: .
     network_mode: none
     command: ["pytest", "-p", "no:cacheprovider"]
+  app:
+    build:
+      context: .
+      args:
+        EXTRAS: --extra embed --extra api
+        GIT_COMMIT: ${GIT_COMMIT:-}
+    entrypoint: ["br-tax-rag"]
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    volumes:
+      - ./data:/app/data
+      - ${HF_CACHE:-models}:/models
+volumes:
+  models:

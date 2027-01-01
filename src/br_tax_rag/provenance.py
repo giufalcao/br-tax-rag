@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -27,7 +28,9 @@ def _git(*args: str) -> str | None:
 
 def code_version() -> dict[str, Any]:
     status = _git("status", "--porcelain")
-    return {"commit": _git("rev-parse", "HEAD"), "dirty": None if status is None else bool(status)}
+    # The image has no .git: the commit comes from the build.
+    commit = _git("rev-parse", "HEAD") or os.environ.get("BR_TAX_RAG_COMMIT") or None
+    return {"commit": commit, "dirty": None if status is None else bool(status)}
 
 
 def _sidecar(predictions: Path) -> Path:
