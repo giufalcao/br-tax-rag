@@ -1,6 +1,7 @@
 """Fetch the dataset at a pinned revision and verify every file."""
 
 import hashlib
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -34,8 +35,9 @@ def download(manifest: Path, target: Path, include_optional: bool = False) -> li
         path = target / name
         if path.exists() and sha256(path) == expected:
             continue
-        partial = target / f"{name}.part"
-        urllib.request.urlretrieve(f"{config.base_url}/{name}", partial)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        partial = path.with_name(f"{path.name}.part")
+        urllib.request.urlretrieve(f"{config.base_url}/{urllib.parse.quote(name)}", partial)
         if sha256(partial) != expected:
             partial.unlink()
             raise HashMismatch(name)

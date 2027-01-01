@@ -130,7 +130,7 @@ dev = [
 requires-dist = [
     { name = "numpy", specifier = ">=2.6.0" },
     { name = "openai", marker = "extra == 'api'", specifier = ">=3.77.0" },
-    { name = "pydantic", specifier = ">=2" },
+    { name = "pydantic", specifier = ">=2.12" },
     { name = "sentence-transformers", marker = "extra == 'embed'" },
     { name = "torch", marker = "extra == 'embed'", specifier = ">=2.6" },
 ]

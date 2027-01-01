@@ -9,6 +9,7 @@ from br_tax_rag.metrics.retrieval import (
     ndcg_at_k,
     precision_at_k,
     recall_at_k,
+    recall_within_budget,
     reciprocal_rank,
 )
 from br_tax_rag.metrics.values import conflicts, extract_values
@@ -368,3 +369,12 @@ def test_each_new_gold_item_of_a_chunk_takes_a_position() -> None:
     assert ndcg_at_k([["a", "b"], ["x"], ["c"]], {"a", "b", "c"}, 5) == pytest.approx(
         (1 + 1 / math.log2(3) + 1 / math.log2(5)) / (1 + 1 / math.log2(3) + 1 / 2)
     )
+
+
+def test_recall_within_a_budget_stops_at_the_first_chunk_that_does_not_fit() -> None:
+    chunks, gold = [{"a"}, {"b"}, {"c"}], {"a", "b", "c"}
+    assert recall_within_budget(chunks, [10, 10, 10], gold, 30) == 1.0
+    assert recall_within_budget(chunks, [10, 10, 10], gold, 29) == pytest.approx(2 / 3)
+    # The third would fit, but it comes after one that does not.
+    assert recall_within_budget(chunks, [10, 50, 1], gold, 20) == pytest.approx(1 / 3)
+    assert recall_within_budget(chunks, [40, 1, 1], gold, 20) == 0.0

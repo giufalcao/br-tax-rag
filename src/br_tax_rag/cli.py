@@ -3,6 +3,7 @@
 import argparse
 import json
 import logging
+import statistics
 import sys
 import time
 from collections import Counter
@@ -10,9 +11,18 @@ from collections.abc import Callable
 from pathlib import Path
 
 from br_tax_rag.bm25 import Bm25
-from br_tax_rag.chunking import Chunk, build_chunks, leaks
+from br_tax_rag.chunking import (
+    CHUNKINGS,
+    Article,
+    Chunk,
+    build_chunks,
+    build_located_chunks,
+    headings,
+    leaks,
+)
 from br_tax_rag.compare import compare
 from br_tax_rag.data import DataFormatError, Dataset, Question, load_dataset, load_split
+from br_tax_rag.data_v2 import load_v2
 from br_tax_rag.download import HashMismatch, download
 from br_tax_rag.embed import BgeM3, FakeEmbedder, MissingExtra, load_embedder
 from br_tax_rag.generate import build_request, predict
@@ -51,7 +61,7 @@ from br_tax_rag.reading import (
 )
 from br_tax_rag.report import MissingPredictions, evaluate, summary
 from br_tax_rag.rerank import CANDIDATES, BgeReranker, CachedReranker, FakeReranker, Reranker
-from br_tax_rag.retrieve import oracle_context, retrieve, search
+from br_tax_rag.retrieve import IN_CONTEXT, oracle_context, retrieve, search
 from br_tax_rag.split import make_split
 
 SEED = 2024
@@ -59,6 +69,10 @@ EMBEDDERS = {"bge-m3": BgeM3.name, "fake": "fake"}
 MODELS: dict[str, Callable[[], Llm]] = {MODEL: OpenAILlm, "fake": FakeLlm}
 MODES = ("closed-book", "rag", "oracle")
 CACHE = Path("data/llm-cache")
+# Each dataset has its own files, so that a run on one never overwrites the other.
+MANIFESTS = {"v1": Path("configs/data.json"), "v2": Path("configs/data_v2.json")}
+DATA = {"v1": Path("data/raw"), "v2": Path("data/v2")}
+INDEXES = {"v1": Path("data/index"), "v2": Path("data/index-v2")}
 # Invented spending of the fake model never counts against the real cap.
 LEDGERS = {MODEL: Path("data/spend.json"), "fake": Path("data/spend-fake.json")}
 # Guesses for the estimate, used until a reply was measured.
@@ -106,6 +120,11 @@ def _parse(argv: list[str] | None) -> tuple[argparse.Namespace, argparse.Argumen
     comparing.add_argument("before", type=Path)
     comparing.add_argument("after", type=Path)
     comparing.add_argument("--verbose", action="store_true", help="show the traceback")
+    counting = commands.add_parser(
+        "context-tokens", help=f"median tokens of the first {IN_CONTEXT} chunks"
+    )
+    counting.add_argument("predictions", type=Path)
+    counting.add_argument("--verbose", action="store_true", help="show the traceback")
     for name in (
         "download",
         "split",
@@ -118,7 +137,9 @@ def _parse(argv: list[str] | None) -> tuple[argparse.Namespace, argparse.Argumen
         "compare-readers",
     ):
         command = commands.add_parser(name)
-        command.add_argument("--data", type=Path, default=Path("data/raw"))
+        command.add_argument("--data", type=Path, help="default: data/raw, or data/v2")
+        if name != "compare-readers":
+            command.add_argument("--dataset", choices=MANIFESTS, default="v1")
         command.add_argument("--split-file", type=Path, default=Path("configs/split.json"))
         command.add_argument("--verbose", action="store_true", help="show the traceback")
         if name == "download":
@@ -126,20 +147,27 @@ def _parse(argv: list[str] | None) -> tuple[argparse.Namespace, argparse.Argumen
                 "--include-optional", action="store_true", help="also fetch the CARF decisions"
             )
         if name in ("index", "retrieve", "estimate", "answer", "read-errors", "compare-readers"):
-            command.add_argument("--index", type=Path, default=Path("data/index"))
+            command.add_argument("--index", type=Path, help="default: data/index, or data/index-v2")
         if name in ("retrieve", "estimate", "answer"):
             command.add_argument("--search", choices=("dense", "hybrid"), default="hybrid")
             command.add_argument(
                 "--rerank",
                 action=argparse.BooleanOptionalAction,
                 default=True,
-                help=f"reorder the first {CANDIDATES}",
+                help="reorder the first candidates",
             )
+            command.add_argument("--candidates", type=int, default=CANDIDATES)
         if name == "index":
             command.add_argument("--embedder", choices=EMBEDDERS, default="bge-m3")
-            command.add_argument("--chunking", choices=("fixed", "article"), default="fixed")
+            command.add_argument("--chunking", choices=CHUNKINGS, default="fixed")
         if name == "retrieve":
             command.add_argument("--out", type=Path, help="default: data/predictions-SPLIT.jsonl")
+            command.add_argument(
+                "--depth",
+                type=int,
+                default=0,
+                help="keep at least this many chunks of each question",
+            )
         if name in ("evaluate", "read-errors", "compare-readers"):
             command.add_argument("predictions", type=Path)
         if name == "compare-readers":
@@ -167,8 +195,19 @@ def _parse(argv: list[str] | None) -> tuple[argparse.Namespace, argparse.Argumen
                 action="store_true",
                 help="the system has no search: leave retrieval out of the report",
             )
-            command.add_argument("--out", type=Path, default=Path("report.json"))
-    return parser.parse_args(argv), parser
+            command.add_argument("--out", type=Path, help="default: report.json")
+            command.add_argument(
+                "--budget", type=int, help="also article recall within this many tokens"
+            )
+    args = parser.parse_args(argv)
+    dataset = getattr(args, "dataset", "v1")
+    if getattr(args, "data", None) is None:
+        args.data = DATA[dataset]
+    if getattr(args, "index", None) is None:
+        args.index = INDEXES[dataset]
+    if args.command == "index" and dataset == "v1" and args.chunking not in ("fixed", "article"):
+        parser.error(f"--chunking {args.chunking} needs --dataset v2")
+    return args, parser
 
 
 def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
@@ -182,8 +221,11 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
                 f"| {d.better} | {d.worse} | {d.n} |"
             )
         return
+    if args.command == "context-tokens":
+        _context_tokens(args)
+        return
     if args.command == "download":
-        print(download(Path("configs/data.json"), args.data, args.include_optional))
+        print(download(MANIFESTS[args.dataset], args.data, args.include_optional))
         return
     if args.command == "split":
         if args.split_file.exists():
@@ -200,7 +242,7 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
         parser.error("the test split needs --milestone (baseline or final)")
     if getattr(args, "mode", None) == "oracle" and args.split == "test":
         parser.error("the oracle control reads the reference answers' articles: dev split only")
-    dataset = load_dataset(args.data)
+    dataset, _ = _load(args)
     split = load_split(args.split_file)
     if args.command == "retrieve":
         _retrieve(args, dataset, split[args.split])
@@ -227,9 +269,11 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
         ids=split[args.split],
         other_ids=split[other],
         closed_book=args.closed_book,
+        budget=args.budget,
     )
     report = {"split": args.split, "milestone": args.milestone, **report}
-    args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+    out = args.out or Path("report.json" if args.dataset == "v1" else "report-v2.json")
+    out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
     print(summary(report))
 
 
@@ -240,7 +284,7 @@ def _read_errors(args: argparse.Namespace, dataset: Dataset, ids: list[str]) -> 
     rows = json.loads(args.report.read_text(encoding="utf-8"))["per_question"]
     fifty, twenty = pick([row for row in rows if row["id"] in set(ids)])
     cases = _cases(args, dataset, fifty)
-    out = Path("data/reading")
+    out = Path("data/reading" if args.dataset == "v1" else "data/reading-v2")
     out.mkdir(parents=True, exist_ok=True)
     (out / "sheet.html").write_text(sheet([cases[i] for i in twenty]), encoding="utf-8")
     budget = Budget(LEDGERS[MODEL])
@@ -303,10 +347,35 @@ def _compare_readers(args: argparse.Namespace, dataset: Dataset, ids: list[str])
     print(f"{len(chosen)} cases in {out / 'ab-sheet.html'}")
 
 
+def _load(args: argparse.Namespace) -> tuple[Dataset, dict[str, list[Article]]]:
+    """The dataset and, for v2 only, where the articles are."""
+    if getattr(args, "dataset", "v1") == "v2":
+        return load_v2(args.data)
+    return load_dataset(args.data), {}
+
+
+def _context_tokens(args: argparse.Namespace) -> None:
+    text = args.predictions.read_text(encoding="utf-8")
+    ids = {json.loads(line)["question_id"] for line in text.split("\n") if line.strip()}
+    rows = load_predictions(args.predictions, ids).values()
+    first = [[r.tokens for r in row.retrieved[:IN_CONTEXT]] for row in rows]
+    sizes = [size for row in first for size in row if size is not None]
+    if not sizes or len(sizes) != sum(map(len, first)):
+        raise InvalidPredictions("no token counts: retrieve from an index of v2")
+    sums = [sum(size or 0 for size in row) for row in first]
+    print(
+        f"first {IN_CONTEXT} chunks, median of the sum per question: {statistics.median(sums):g}; "
+        f"median of one chunk: {statistics.median(sizes):g}; {len(first)} questions"
+    )
+
+
 def _index(args: argparse.Namespace) -> None:
     started = time.perf_counter()
-    dataset = load_dataset(args.data)
-    chunks = build_chunks(dataset.documents, by_article=args.chunking == "article")
+    dataset, articles = _load(args)
+    if args.dataset == "v2":
+        chunks = build_located_chunks(dataset.documents, articles, args.chunking)
+    else:
+        chunks = build_chunks(dataset.documents, by_article=args.chunking == "article")
     leaked = leaks({q.id: q.answer for q in dataset.questions}, chunks)
     if leaked:
         logger.warning(
@@ -314,7 +383,14 @@ def _index(args: argparse.Namespace) -> None:
             len({question for question, _ in leaked}),
             ", ".join(f"{question} in {doc_id}" for question, doc_id in leaked),
         )
-    Index.build(chunks, load_embedder(EMBEDDERS[args.embedder])).save(args.index)
+    embedder = load_embedder(EMBEDDERS[args.embedder])
+    if args.dataset == "v2":
+        counts = embedder.count([chunk.text for chunk in chunks])
+        chunks = [
+            chunk.model_copy(update={"tokens": count})
+            for chunk, count in zip(chunks, counts, strict=True)
+        ]
+    Index.build(chunks, embedder).save(args.index)
     print(
         f"{len(chunks)} chunks from {len({c.doc_id for c in chunks})} documents, "
         f"{sum(not c.articles for c in chunks)} without article, "
@@ -347,8 +423,11 @@ def _retrieve(args: argparse.Namespace, dataset: Dataset, ids: list[str]) -> Non
         load_embedder(index.embedder),
         _keywords(args, index),
         _reranker(args, index),
+        args.depth,
+        args.candidates,
     )
-    out = args.out or Path(f"data/predictions-{args.split}.jsonl")
+    name = "predictions" if args.dataset == "v1" else "predictions-v2"
+    out = args.out or Path(f"data/{name}-{args.split}.jsonl")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("".join(row.model_dump_json() + "\n" for row in rows), encoding="utf-8")
     print(f"{len(rows)} questions of the {args.split} split written to {out}")
@@ -366,10 +445,14 @@ def _requests(
         load_embedder(index.embedder),
         _keywords(args, index),
         _reranker(args, index),
+        candidates=getattr(args, "candidates", CANDIDATES),
     )
     if mode == "oracle":
         rows = zip(questions, found, strict=True)
-        requests = [_oracle(q, index, dataset.documents, context) for q, (_, context) in rows]
+        located = {doc_id: headings(a) for doc_id, a in _load(args)[1].items()}
+        requests = [
+            _oracle(q, index, dataset.documents, context, located) for q, (_, context) in rows
+        ]
         untouched = sum(
             bool(q.gold_articles) and not any(r.doc_id in q.gold_docs for r in read)
             for q, read, _ in requests
@@ -383,9 +466,13 @@ def _requests(
 
 
 def _oracle(
-    question: Question, index: Index, documents: dict[str, str], searched: list[Chunk]
+    question: Question,
+    index: Index,
+    documents: dict[str, str],
+    searched: list[Chunk],
+    located: dict[str, list[tuple[int, str | None]]],
 ) -> tuple[Question, list[Retrieved], Request]:
-    context = oracle_context(question, index.chunks, documents, searched)
+    context = oracle_context(question, index.chunks, documents, searched, located=located)
     read = [
         Retrieved(doc_id=c.doc_id, articles=c.articles, score=1.0, in_context=True) for c in context
     ]
@@ -451,7 +538,8 @@ def _answer(args: argparse.Namespace, dataset: Dataset, ids: list[str]) -> None:
         logging.getLogger(name).setLevel(logging.WARNING)
     questions = _questions(dataset, ids)[: args.limit]
     requests = _requests(args, dataset, args.mode, questions)
-    out = args.out or Path(f"data/predictions-{args.mode}-{args.split}.jsonl")
+    name = "predictions" if args.dataset == "v1" else "predictions-v2"
+    out = args.out or Path(f"data/{name}-{args.mode}-{args.split}.jsonl")
     out.parent.mkdir(parents=True, exist_ok=True)
     budget = Budget(LEDGERS[args.model])
     llm: Llm = MODELS[args.model]()

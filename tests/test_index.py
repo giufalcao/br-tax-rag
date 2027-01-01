@@ -52,3 +52,7 @@ def test_an_empty_or_inconsistent_index_is_an_error(tmp_path: Path) -> None:
     np.save(tmp_path / "vectors.npy", np.zeros((1, 64), dtype=np.float32))
     with pytest.raises(InvalidIndex, match="1 vectors for 2 chunks"):
         Index.load(tmp_path)
+
+
+def test_the_fake_embedder_counts_words() -> None:
+    assert FakeEmbedder().count(["imposto de renda", ""]) == [3, 0]

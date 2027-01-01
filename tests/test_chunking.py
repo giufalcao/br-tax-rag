@@ -1,6 +1,16 @@
 import pytest
 
-from br_tax_rag.chunking import OVERLAP, SIZE, Chunk, build_chunks, leaks, split_text
+from br_tax_rag.chunking import (
+    CHUNKINGS,
+    OVERLAP,
+    SIZE,
+    Article,
+    Chunk,
+    build_chunks,
+    build_located_chunks,
+    leaks,
+    split_text,
+)
 
 TEXT = " ".join(f"palavra{n}" for n in range(1200))  # about 13 thousand characters, one line
 
@@ -74,3 +84,99 @@ def test_an_article_longer_than_the_limit_is_cut_alone_and_keeps_its_label() -> 
     assert all(len(c.text) <= SIZE for c in chunks)
     assert chunks[0].articles == ["1"] and chunks[-1].articles == ["3"]
     assert [c.articles for c in chunks[1:-1]] == [["2"]] * (len(chunks) - 2)
+
+
+def article(text: str, first: str, last: str, number: str, *units: str, caput: str = "") -> Article:
+    return Article(
+        start=text.index(first),
+        end=text.index(last) + len(last),
+        number=number,
+        chapter="CAPÍTULO I",
+        caput=caput,
+        units=tuple((text.index(u), text.index(u) + len(u)) for u in units),
+    )
+
+
+PARAGRAPHS = [f"§ {n} " + "y " * 400 + f"fim{n}." for n in (1, 2, 3)]  # about 800 characters
+LONG = "Art. 2º O caput do segundo.\n" + "\n".join(PARAGRAPHS)
+PREAMBLE = "Preâmbulo " + "p " * 150
+LAW = f"{PREAMBLE}\nCAPÍTULO I\nArt. 1º Curto.\nCAPÍTULO II\n{LONG}\nBrasília."
+ARTICLES = {
+    "Lei nº 1": [
+        article(LAW, "Art. 1º", "Curto.", "1", caput="Curto."),
+        article(LAW, "Art. 2º", "fim3.", "2", *PARAGRAPHS, caput="O caput do segundo."),
+    ],
+    "Parecer 2": [],
+}
+DOCUMENTS = {"Lei nº 1": LAW, "Parecer 2": "Um parecer sem artigos. " * 200}
+
+
+def located(chunking: str) -> list[Chunk]:
+    return build_located_chunks(DOCUMENTS, ARTICLES, chunking)
+
+
+def bodies(chunks: list[Chunk]) -> list[str]:
+    return [chunk.text[chunk.head :] for chunk in chunks]
+
+
+@pytest.mark.parametrize("chunking", CHUNKINGS)
+def test_every_chunk_knows_where_its_body_is(chunking: str) -> None:
+    for chunk in located(chunking):
+        assert chunk.start is not None
+        assert DOCUMENTS[chunk.doc_id][chunk.start :].startswith(chunk.text[chunk.head :])
+
+
+def test_fixed_windows_take_their_labels_from_the_structure() -> None:
+    chunks = located("fixed")
+    plain = build_chunks(DOCUMENTS)
+    assert [c.text for c in chunks] == [c.text for c in plain]
+    assert all(c.head == 0 for c in chunks)
+    assert chunks[0].articles == ["1", "2"]
+    assert chunks[1].articles == ["2"]
+
+
+def test_a_header_gives_the_address_of_a_fixed_window() -> None:
+    chunks = located("fixed-header")
+    assert bodies(chunks) == bodies(located("fixed"))
+    assert chunks[0].text.startswith("Lei nº 1 | CAPÍTULO I | art. 1, 2\nPreâmbulo")
+    opinion = next(c for c in chunks if c.doc_id == "Parecer 2")
+    assert opinion.text.startswith("Parecer 2\nUm parecer")
+
+
+def test_one_article_per_chunk_and_a_long_one_cut_at_its_paragraphs() -> None:
+    chunks = [c for c in located("one-article") if c.doc_id == "Lei nº 1"]
+    assert [c.articles for c in chunks] == [[], ["1"], ["2"], ["2"]]
+    preamble, first, opening, rest = chunks
+    assert preamble.text.startswith("Lei nº 1\nPreâmbulo")
+    # The short heading before an article and the short text after the last one stay with it.
+    assert first.text == "Lei nº 1 | CAPÍTULO I | art. 1\nArt. 1º Curto."
+    assert opening.text.startswith("Lei nº 1 | CAPÍTULO I | art. 2\nCAPÍTULO II\nArt. 2º O caput")
+    assert rest.text.startswith("Lei nº 1 | CAPÍTULO I | art. 2\nO caput do segundo.\n§ 3")
+    assert rest.text.endswith("Brasília.")
+    assert all(len(body) <= SIZE for body in bodies(chunks))
+
+
+def test_multi_adds_each_paragraph_on_its_own_under_the_caput() -> None:
+    whole, multi = located("one-article"), located("multi")
+    added = [c for c in multi if c not in whole]
+    assert len(multi) == len(whole) + 3
+    assert bodies(added) == PARAGRAPHS
+    assert all(c.articles == ["2"] for c in added)
+    assert added[0].text.startswith("Lei nº 1 | CAPÍTULO I | art. 2\nO caput do segundo.\n§ 1")
+
+
+def test_a_very_long_caput_is_shortened_in_the_header() -> None:
+    long = {"Lei nº 1": [ARTICLES["Lei nº 1"][1].model_copy(update={"caput": "c " * 1000})]}
+    chunks = build_located_chunks({"Lei nº 1": LAW}, long, "multi")
+    assert max(c.head for c in chunks) < 600
+
+
+@pytest.mark.parametrize("chunking", CHUNKINGS)
+def test_the_questions_and_answers_stay_out_of_every_arm(chunking: str) -> None:
+    name = "Perguntas e Respostas IRPF 2024"
+    assert build_located_chunks({name: "Texto."}, {name: []}, chunking) == []
+
+
+def test_a_chunk_without_the_new_fields_is_saved_as_before() -> None:
+    [chunk] = build_chunks({"Lei nº 1": "Art. 1º Curto."})
+    assert chunk.model_dump() == {"doc_id": "Lei nº 1", "text": "Art. 1º Curto.", "articles": ["1"]}

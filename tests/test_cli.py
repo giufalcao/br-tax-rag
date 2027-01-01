@@ -92,3 +92,72 @@ def test_an_index_of_the_fake_embedder_is_reranked_without_a_model() -> None:
     chunk = Chunk(doc_id="Lei nº 1", text="texto", articles=[])
     index = Index("fake", [chunk], np.zeros((1, 1)))
     assert isinstance(cli._reranker(args, index), FakeReranker)
+
+
+def test_download_of_v2_reads_its_own_manifest(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[tuple[Path, Path]] = []
+    monkeypatch.setattr(cli, "download", lambda m, t, optional: seen.append((m, t)) or [])
+    cli.main(["download"])
+    cli.main(["download", "--dataset", "v2"])
+    assert seen == [
+        (Path("configs/data.json"), Path("data/raw")),
+        (Path("configs/data_v2.json"), Path("data/v2")),
+    ]
+
+
+def test_v2_from_index_to_the_budget_report(
+    v2_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    split = tmp_path / "split.json"
+    split.write_text(json.dumps({"dev": ["001"], "test": ["002"]}))
+    where = ["--dataset", "v2", "--data", str(v2_dir), "--split-file", str(split)]
+    index, rows = str(tmp_path / "index"), tmp_path / "rows.jsonl"
+    cli.main(["index", *where, "--index", index, "--embedder", "fake", "--chunking", "multi"])
+    stored = json.loads((tmp_path / "index" / "chunks.json").read_text())["chunks"]
+    assert all(chunk["tokens"] == len(chunk["text"].split()) for chunk in stored)
+    assert any(chunk["text"].startswith("Lei nº 9.250 | ") for chunk in stored)
+
+    cli.main(["retrieve", *where, "--index", index, "--out", str(rows), "--depth", "50"])
+    report = tmp_path / "report.json"
+    cli.main(["evaluate", str(rows), *where, "--out", str(report), "--budget", "10000"])
+    found = json.loads(report.read_text())
+    assert found["token_budget"] == 10000
+    assert found["metrics"]["article_recall_budget"] == {"mean": 1.0, "n": 1}
+    cli.main(["evaluate", str(rows), *where, "--out", str(report)])
+    without = json.loads(report.read_text())
+    assert "token_budget" not in without and "article_recall_budget" not in without["metrics"]
+
+    capsys.readouterr()
+    cli.main(["context-tokens", str(rows)])
+    assert "first 5 chunks, median of the sum per question:" in capsys.readouterr().out
+
+
+def test_a_budget_needs_predictions_with_token_counts(
+    data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    where = run_index(data_dir, tmp_path)
+    rows = tmp_path / "rows.jsonl"
+    cli.main(["retrieve", *where, "--out", str(rows)])
+    assert "tokens" not in rows.read_text().replace("input_tokens", "").replace(
+        "output_tokens", ""
+    ).replace("reasoning_tokens", "")
+    for command in (["evaluate", str(rows), *where[:4], "--budget", "100"],):
+        with pytest.raises(SystemExit) as stop:
+            cli.main([*command, "--out", str(tmp_path / "report.json")])
+        assert stop.value.code == 1
+    assert "no token counts" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("chunking", ["fixed-header", "one-article", "multi"])
+def test_the_new_arms_need_the_structure_that_only_v2_has(data_dir: Path, chunking: str) -> None:
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["index", "--data", str(data_dir), "--chunking", chunking])
+    assert stop.value.code == 2
+
+
+def test_each_dataset_has_its_own_default_files() -> None:
+    args, _ = cli._parse(["retrieve", "--dataset", "v2"])
+    assert (args.data, args.index) == (Path("data/v2"), Path("data/index-v2"))
+    args, _ = cli._parse(["retrieve"])
+    assert (args.data, args.index) == (Path("data/raw"), Path("data/index"))
+    assert (args.depth, args.candidates) == (0, CANDIDATES)

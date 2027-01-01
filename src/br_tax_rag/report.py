@@ -1,5 +1,6 @@
 """Turn predictions into a report. Same input, same output: no clock, no randomness, no LLM."""
 
+import logging
 import math
 from collections import Counter
 from collections.abc import Collection, Hashable, Sequence
@@ -15,12 +16,15 @@ from br_tax_rag.metrics.retrieval import (
     ndcg_at_k,
     precision_at_k,
     recall_at_k,
+    recall_within_budget,
     reciprocal_rank,
 )
 from br_tax_rag.metrics.values import conflicts, extract_values
 from br_tax_rag.normalize import LawResolver, article_ids
 from br_tax_rag.predictions import InvalidPredictions, Prediction
 from br_tax_rag.split import is_linked_to
+
+logger = logging.getLogger("br_tax_rag")
 
 KS = (5, 10, 20)
 FUNNEL = ("retrieved", "in_context", "article", "cited", "values")
@@ -49,6 +53,7 @@ def _score(
     prediction: Prediction,
     resolver: LawResolver,
     has_retrieval: bool,
+    budget: int | None,
 ) -> dict[str, Any]:
     def doc(name: str) -> str:
         return resolver.resolve(name) or name
@@ -82,6 +87,11 @@ def _score(
                 [p for a in r.articles for p in pairs(r.doc_id, a)] for r in prediction.retrieved
             ]
             metrics |= _ranking_metrics("article", chunks, gold_articles)
+            if budget is not None:
+                tokens = [r.tokens for r in prediction.retrieved if r.tokens is not None]
+                metrics["article_recall_budget"] = recall_within_budget(
+                    chunks, tokens, gold_articles, budget
+                )
             used = {p for r in context for a in r.articles for p in pairs(r.doc_id, a)}
             funnel["article"] = signals["article_in_context"] = bool(used & gold_articles)
 
@@ -161,12 +171,23 @@ def _percentile(values: list[float], share: float) -> float:
     return ordered[math.ceil(share * len(ordered)) - 1] if ordered else 0.0  # nearest rank
 
 
+def _check_budget(used: list[Prediction], budget: int) -> None:
+    if any(r.tokens is None for p in used for r in p.retrieved):
+        raise InvalidPredictions("no token counts: retrieve from an index of v2")
+    short = sum(0 < sum(r.tokens or 0 for r in p.retrieved) < budget for p in used)
+    if short:
+        logger.warning(
+            "%d questions have fewer tokens retrieved than the budget: raise --depth", short
+        )
+
+
 def evaluate(
     dataset: Dataset,
     predictions: dict[str, Prediction],
     ids: list[str],
     other_ids: list[str],
     closed_book: bool = False,
+    budget: int | None = None,
 ) -> dict[str, Any]:
     """Score the questions in ids. other_ids is the other side of the split.
 
@@ -184,7 +205,12 @@ def evaluate(
         raise InvalidPredictions(
             f"closed book, but {len(searched)} predictions have retrieved items: {searched[:5]}"
         )
-    rows = [_score(q, p, resolver, not closed_book) for q, p in zip(questions, used, strict=True)]
+    if budget is not None:
+        _check_budget(used, budget)
+    rows = [
+        _score(q, p, resolver, not closed_book, budget)
+        for q, p in zip(questions, used, strict=True)
+    ]
 
     names = sorted({name for row in rows for name in row["metrics"]})
     funnel = {}
@@ -214,6 +240,7 @@ def evaluate(
     total = sum(p.cost_usd for p in used)
     return {
         "taxonomy_version": TAXONOMY_VERSION,
+        **({} if budget is None else {"token_budget": budget}),
         "mode": "closed_book" if closed_book else "retrieval",
         "questions": len(rows),
         "excluded_without_reference": sum(not q.gold_docs for q in questions),

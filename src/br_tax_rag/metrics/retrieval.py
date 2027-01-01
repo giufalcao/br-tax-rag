@@ -55,3 +55,16 @@ def ndcg_at_k[T: Hashable](chunks: Sequence[Collection[T]], gold: AbstractSet[T]
         found += sum(1 / math.log2(position + i + 1) for i in range(len(new)))
         position += max(1, len(new))
     return found / sum(1 / math.log2(i + 1) for i in range(1, len(gold) + 1))
+
+
+def recall_within_budget[T: Hashable](
+    chunks: Sequence[Collection[T]], tokens: Sequence[int], gold: AbstractSet[T], budget: int
+) -> float:
+    """Recall of the chunks read in rank order while their total tokens fit the budget."""
+    used = fitting = 0
+    for size in tokens:
+        used += size
+        if used > budget:
+            break
+        fitting += 1
+    return recall_at_k(chunks, gold, fitting)

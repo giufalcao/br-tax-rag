@@ -9,7 +9,7 @@ from br_tax_rag.data import Question
 from br_tax_rag.embed import Embedder
 from br_tax_rag.index import Index
 from br_tax_rag.predictions import Prediction, Retrieved
-from br_tax_rag.rerank import Reranker, reorder
+from br_tax_rag.rerank import CANDIDATES, Reranker, reorder
 
 LAWS = 20  # the document metrics go up to 20 distinct laws
 IN_CONTEXT = 5  # chunks the model reads
@@ -21,10 +21,13 @@ def search(
     embedder: Embedder,
     keywords: Bm25 | None = None,
     reranker: Reranker | None = None,
+    depth: int = 0,
+    candidates: int = CANDIDATES,
 ) -> list[tuple[Prediction, list[Chunk]]]:
     """For each question: the row with no answer yet, and the chunks the model would read.
 
     With keywords, the embedding ranking and the keyword ranking are fused.
+    The list goes on until it has LAWS distinct laws and at least depth chunks.
     """
     queries = embedder.encode([q.text for q in questions])
     texts = [chunk.text for chunk in index.chunks]
@@ -37,7 +40,8 @@ def search(
         if keywords:
             ranking = fuse([[i for i, _ in ranking], keywords.rank(question.text)])
         if reranker:
-            ranking = reorder(reranker, question.text, texts, [i for i, _ in ranking])
+            order = [i for i, _ in ranking]
+            ranking = reorder(reranker, question.text, texts, order, candidates)
         for position, score in ranking:
             chunk = index.chunks[position]
             if len(context) < IN_CONTEXT:
@@ -48,10 +52,11 @@ def search(
                     articles=chunk.articles,
                     score=score,
                     in_context=len(found) < IN_CONTEXT,
+                    tokens=chunk.tokens,
                 )
             )
             laws.add(chunk.doc_id)
-            if len(laws) == LAWS:
+            if len(laws) >= LAWS and len(found) >= depth:
                 break
         row = Prediction(question_id=question.id, retrieved=found, answer="", citations=[])
         results.append((row, context))
@@ -64,18 +69,21 @@ def retrieve(
     embedder: Embedder,
     keywords: Bm25 | None = None,
     reranker: Reranker | None = None,
+    depth: int = 0,
+    candidates: int = CANDIDATES,
 ) -> list[Prediction]:
-    return [row for row, _ in search(index, questions, embedder, keywords, reranker)]
+    found = search(index, questions, embedder, keywords, reranker, depth, candidates)
+    return [row for row, _ in found]
 
 
 def _article_text(
     chunk: Chunk, start: int, headings: list[tuple[int, str | None]], end: int
 ) -> Counter[tuple[str, str]]:
-    """How many characters of each article of its document the passage holds."""
+    """How many characters of each article of its document the passage holds from start on."""
     held: Counter[tuple[str, str]] = Counter()
     ends = [*(position for position, _ in headings[1:]), end][: len(headings)]
     for (position, number), following in zip(headings, ends, strict=True):
-        overlap = min(following, start + len(chunk.text)) - max(position, start)
+        overlap = min(following, start + len(chunk.text) - chunk.head) - max(position, start)
         if number and overlap > 0:
             held[(chunk.doc_id, number)] += overlap
     return held
@@ -87,22 +95,28 @@ def oracle_context(
     documents: dict[str, str],
     searched: list[Chunk],
     size: int = IN_CONTEXT,
+    located: dict[str, list[tuple[int, str | None]]] | None = None,
 ) -> list[Chunk]:
     """A control: the passages that hold the cited articles, completed with the searched ones.
 
     An article counts as read with at least half of what its fullest passage holds: a passage
     where it only begins does not. Without any cited article, the searched context is kept.
+    located has the article positions when the structure of the laws gives them (v2).
     """
     cited = {doc_id for doc_id, _ in question.gold_articles}
-    headings = {d: find_headings(documents[d]) for d in cited if d in documents}
+    headings = {
+        d: located[d] if located else find_headings(documents[d]) for d in cited if d in documents
+    }
     held: list[tuple[Chunk, Counter[tuple[str, str]]]] = []
     start: dict[str, int] = {}
     for chunk in chunks:
         if chunk.doc_id not in headings:
             continue
         text = documents[chunk.doc_id]
-        start[chunk.doc_id] = text.index(chunk.text, start.get(chunk.doc_id, -1) + 1)
-        found = _article_text(chunk, start[chunk.doc_id], headings[chunk.doc_id], len(text))
+        at = chunk.start
+        if at is None:  # an index of v1: its chunks are in the order of the text
+            at = start[chunk.doc_id] = text.index(chunk.text, start.get(chunk.doc_id, -1) + 1)
+        found = _article_text(chunk, at, headings[chunk.doc_id], len(text))
         held.append((chunk, found))
     fullest = {a: max((found[a] for _, found in held), default=0) for a in question.gold_articles}
     wanted = {a for a, most in fullest.items() if most}

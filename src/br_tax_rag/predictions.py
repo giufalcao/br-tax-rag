@@ -2,7 +2,14 @@
 
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, NonNegativeFloat, NonNegativeInt, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    NonNegativeFloat,
+    NonNegativeInt,
+    ValidationError,
+)
 
 
 class _Strict(BaseModel):
@@ -16,6 +23,8 @@ class Retrieved(_Strict):
     articles: list[str] = []  # a chunk may cover several; empty means no label
     score: float
     in_context: bool
+    # Of the chunk, header included. Written only when the index has it, which v1's has not.
+    tokens: NonNegativeInt | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class Citation(_Strict):

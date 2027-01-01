@@ -80,3 +80,32 @@ def test_the_oracle_skips_a_cited_document_that_has_no_articles() -> None:
     chunks = [_passage("A", "um parecer sem artigos")]
     documents = {"A": "um parecer sem artigos"}
     assert oracle_context(_asks(("A", "1")), chunks, documents, searched) == searched
+
+
+def test_a_depth_keeps_more_chunks_than_the_laws_alone_need() -> None:
+    [short] = retrieve(index(25, 3), [question("001", "tema0")], FakeEmbedder())
+    [deep] = retrieve(index(25, 3), [question("001", "tema0")], FakeEmbedder(), depth=70)
+    assert len(short.retrieved) < len(deep.retrieved) == 70
+    assert deep.retrieved[: len(short.retrieved)] == short.retrieved
+
+
+def test_the_token_count_of_a_chunk_goes_into_the_prediction_when_there_is_one() -> None:
+    chunk = Chunk(doc_id="Lei nº 1", text="tema", articles=[])
+    for tokens, saved in ((7, {"tokens": 7}), (None, {})):
+        stored = chunk.model_copy(update={"tokens": tokens})
+        [row] = retrieve(
+            Index.build([stored], FakeEmbedder()), [question("001", "tema")], FakeEmbedder()
+        )
+        dumped = row.retrieved[0].model_dump()
+        assert {k: dumped[k] for k in dumped if k == "tokens"} == saved
+
+
+def test_the_oracle_finds_a_chunk_with_a_header_by_its_position() -> None:
+    body = "Art. 7 O artigo pedido."
+    chunk = Chunk(doc_id="A", text=f"A | art. 7\n{body}", articles=["7"], head=11, start=4)
+    searched = [_passage("C", "outro", "5")]
+    found = {"A": [(4, "7"), (4 + len(body), None)]}
+    context = oracle_context(
+        _asks(("A", "7")), [chunk], {"A": f"Xyz {body}"}, searched, size=2, located=found
+    )
+    assert context == [chunk, searched[0]]

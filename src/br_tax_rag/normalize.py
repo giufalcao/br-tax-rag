@@ -78,6 +78,12 @@ def _parse(name: str) -> tuple[tuple[str, str] | None, str | None]:
     return key, year if len(year) == 4 else ("19" if int(year) > 30 else "20") + year
 
 
+def law_number(name: str) -> str | None:
+    """The number a name gives its law, without dots: "Lei nº 9.250" -> "9250"."""
+    key, _ = _parse(name)
+    return key[1] if key else None
+
+
 class LawResolver:
     """Map a free-text mention to a document id of the corpus.
 

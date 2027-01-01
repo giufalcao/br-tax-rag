@@ -52,3 +52,23 @@ def test_malformed_manifest_is_a_format_error(tmp_path: Path, content: str) -> N
     config.write_text(content)
     with pytest.raises(DataFormatError, match="data.json"):
         download(config, tmp_path / "raw")
+
+
+def test_files_in_folders_and_with_accents(tmp_path: Path) -> None:
+    (tmp_path / "remote" / "lexml").mkdir(parents=True)
+    (tmp_path / "remote" / "lexml" / "declaração.xml").write_bytes(b"<a/>")
+    config = tmp_path / "data.json"
+    files = {"lexml/declaração.xml": hashlib.sha256(b"<a/>").hexdigest()}
+    config.write_text(json.dumps({"base_url": (tmp_path / "remote").as_uri(), "files": files}))
+
+    assert download(config, tmp_path / "raw") == ["lexml/declaração.xml"]
+    assert (tmp_path / "raw" / "lexml" / "declaração.xml").read_bytes() == b"<a/>"
+    assert download(config, tmp_path / "raw") == []
+
+
+def test_the_v2_dataset_is_pinned_to_one_commit() -> None:
+    manifest = json.loads(Path("configs/data_v2.json").read_text())
+    assert "9087e2980ec339139ff51b43e88952178d1ef548" in manifest["base_url"]
+    names = manifest["files"]
+    assert {"dataset/documents.jsonl", "dataset/questions.jsonl"} <= set(names)
+    assert sum(name.endswith(".xml") for name in names) == 633

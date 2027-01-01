@@ -21,6 +21,10 @@ class Embedder(Protocol):
         """One unit row per text."""
         ...
 
+    def count(self, texts: list[str]) -> list[int]:
+        """The tokens of each text, as this model reads it."""
+        ...
+
 
 class FakeEmbedder:
     """For tests: texts are alike when they share words. No model, no network."""
@@ -37,6 +41,9 @@ class FakeEmbedder:
             if norm:
                 row /= norm
         return vectors
+
+    def count(self, texts: list[str]) -> list[int]:
+        return [len(text.split()) for text in texts]
 
 
 class MissingExtra(RuntimeError):
@@ -80,6 +87,10 @@ class BgeM3:
             texts, batch_size=16, normalize_embeddings=True, show_progress_bar=len(texts) > 100
         )
         return np.asarray(vectors, dtype=np.float32)
+
+    def count(self, texts: list[str]) -> list[int]:
+        encoded = self._model.tokenizer(texts, add_special_tokens=False)
+        return [len(ids) for ids in encoded["input_ids"]]
 
 
 def load_embedder(name: str) -> Embedder:

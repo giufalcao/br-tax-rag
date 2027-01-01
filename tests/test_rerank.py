@@ -50,3 +50,24 @@ def test_search_reads_the_reranked_order() -> None:
 
     assert row.retrieved[0].doc_id == "Lei nº 20"
     assert row.retrieved[0].in_context
+
+
+def test_the_number_of_candidates_can_be_raised() -> None:
+    texts = [f"tema numero{n}" for n in range(25)] + ["tema laudemio pago"]
+    chunks = [Chunk(doc_id=f"Lei nº {n}", text=t, articles=[]) for n, t in enumerate(texts)]
+    model = Counting()
+    asked = Question(
+        id="001", text="tema", answer="", gold_docs=set(), gold_articles=set(), links=()
+    )
+
+    retrieve(Index.build(chunks, FakeEmbedder()), [asked], FakeEmbedder(), reranker=model)
+    assert len(model.seen) == 20
+    model.seen = []
+    retrieve(
+        Index.build(chunks, FakeEmbedder()),
+        [asked],
+        FakeEmbedder(),
+        reranker=model,
+        candidates=26,
+    )
+    assert len(model.seen) == 26
