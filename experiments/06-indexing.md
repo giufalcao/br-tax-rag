@@ -50,4 +50,14 @@ Arms 2 and 3 pass; arm 1 does not. The interval between 2 and 3 includes zero (-
 
 Hypothesis 1 (the header helps) was not confirmed, 2 (cutting by article) was, 3 (finer units on top) was not.
 
-Reranker on arms 2 and 3: 30 candidates (at most 19 passages fit the budget). Pending.
+With the reranker (30 candidates for arms 2 and 3, against the current system: arm 0 with 20), questions without leak:
+
+| System | Article recall in budget | Document recall@5 | Document MRR |
+|---|---|---|---|
+| Current (arm 0, reranked) | 0.314 | 0.564 | 0.652 |
+| Arm 2, reranked | 0.356 (+0.017 to +0.069) | 0.596 (+0.004 to +0.058) | 0.685 |
+| Arm 3, reranked | 0.350 (+0.007 to +0.067) | 0.607 (+0.015 to +0.071) | 0.687 |
+
+Arms 2 and 3 do not differ from each other, so arm 2 stays by the same rule. The comparison changes two things at once: the cut and the candidates (20 to 30, needed to fill the budget).
+
+For the answers, the model reads the passages that fit in 2,478 tokens, not the first 5: five one-article passages are less than half the text of five fixed windows.
