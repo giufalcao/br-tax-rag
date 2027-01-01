@@ -63,7 +63,7 @@ There are two paths. **Indexing** runs once: download at a pinned revision, cut 
 | Generator | `gpt-6-luna`, structured output | about US$ 0.0004 an answer | a larger model: not tested |
 | Safety rails | spending cap, answer cache, test split behind a flag | a retry costs nothing twice, and the test isn't opened by accident | |
 
-Indexing takes about 21 minutes on an Apple Silicon laptop. In version 1, search took 2.3 s per question and generation about 1.4 s.
+Indexing takes about 21 minutes on an Apple Silicon laptop. In version 1, search took 2.3 s per question and generation about 1.5 s.
 
 **What this design doesn't have, and production would need:** a service in front of it, monitoring of what people ask, a way to update the corpus when a law changes, a check that refuses when the sources don't support an answer, and a person reviewing. I didn't build or measure any of it.
 
@@ -177,7 +177,7 @@ Before choosing how to index, I read and measure the documents. Each measurement
 | Question | What I found | What it changed |
 |---|---|---|
 | Is the corpus whole? | In the version 1 corpus the Civil Code was only its heading and the Constitution stopped at article 24. Some rulings were a different act with the same number | I moved to the rebuilt corpus and measured everything again |
-| Is it the same problem after that? | Scores dropped. On the documents whose text stayed about the same, search gives the same result, so the corpus changed and the reading did not | The new corpus is a new baseline |
+| Is it the same problem after that? | Scores dropped. On the documents whose text stayed about the same, search gives the same result, so the corpus changed and the reading did not ([report](experiments/05-corpus-gap.json)) | The new corpus is a new baseline |
 | What structure does it have? | 208 of 453 documents have articles, 15,813 in total | Cut at articles, and keep fixed windows for the rest |
 | How big is an article? | Median 429 characters, 95% under 2,543, the largest 32,566 | Most fit in one passage. The long ones are split |
 | How fine do the references point? | 36% point inside an article, to a paragraph or item | Test finer passages |

@@ -63,7 +63,7 @@ São dois caminhos. A **indexação** roda uma vez: baixar numa versão fixa, co
 | Gerador | `gpt-6-luna`, saída estruturada | cerca de US$ 0,0004 por resposta | um modelo maior: não testado |
 | Travas | teto de gasto, cache de respostas, teste atrás de uma opção | repetir não custa duas vezes, e o teste não abre por acidente | |
 
-Indexar leva uns 21 minutos num notebook Apple Silicon. Na versão 1, a busca levava 2,3 s por pergunta e a geração, cerca de 1,4 s.
+Indexar leva uns 21 minutos num notebook Apple Silicon. Na versão 1, a busca levava 2,3 s por pergunta e a geração, cerca de 1,5 s.
 
 **O que este desenho não tem, e produção precisaria:** um serviço na frente, monitoramento do que as pessoas perguntam, um jeito de atualizar a base quando uma lei muda, uma checagem que recuse quando as fontes não sustentam a resposta e uma pessoa revisando. Não construí nem medi nada disso.
 
@@ -177,7 +177,7 @@ Antes de escolher como indexar, eu leio e meço os documentos. Cada medida preci
 | Pergunta | O que encontrei | O que mudou |
 |---|---|---|
 | A base está inteira? | Na base da versão 1, o Código Civil era só o cabeçalho e a Constituição parava no artigo 24. Alguns pareceres eram outro ato com o mesmo número | Passei para a base reconstruída e medi tudo de novo |
-| O problema continua o mesmo? | As notas caíram. Nos documentos com quase o mesmo texto, a busca dá o mesmo resultado, então o que mudou foi a base, e não a leitura | A base nova é uma nova linha de base |
+| O problema continua o mesmo? | As notas caíram. Nos documentos com quase o mesmo texto, a busca dá o mesmo resultado, então o que mudou foi a base, e não a leitura ([relatório](experiments/05-corpus-gap.json)) | A base nova é uma nova linha de base |
 | Que estrutura ela tem? | 208 dos 453 documentos têm artigos, 15.813 no total | Cortar nos artigos e manter janelas fixas no resto |
 | Qual o tamanho de um artigo? | Mediana de 429 caracteres, 95% abaixo de 2.543, o maior com 32.566 | A maioria cabe num trecho. Os longos são divididos |
 | Até que nível as referências apontam? | 36% apontam para dentro do artigo, um parágrafo ou inciso | Testar trechos menores |

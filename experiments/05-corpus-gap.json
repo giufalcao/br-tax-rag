@@ -1,0 +1,51 @@
+{
+  "questions": 386,
+  "ruler": {
+    "v1.1 search, v1.1 references": {
+      "doc": 0.582,
+      "article": 0.413
+    },
+    "v1.1 search, v2.0 references": {
+      "doc": 0.583,
+      "article": 0.414
+    },
+    "v2.0 search, v1.1 references": {
+      "doc": 0.456,
+      "article": 0.31
+    },
+    "v2.0 search, v2.0 references": {
+      "doc": 0.458,
+      "article": 0.314
+    }
+  },
+  "same_text": {
+    "documents": 250,
+    "questions": 231,
+    "v1.1": {
+      "doc": 0.658,
+      "article": 0.466
+    },
+    "v2.0": {
+      "doc": 0.658,
+      "article": 0.465
+    }
+  },
+  "grown": {
+    "under_1000_words_and_now_over_3_times_longer": 127,
+    "of_which_cited_by_development_questions": 96
+  },
+  "v2_search_without_reranker": {
+    "as_it_is": {
+      "doc": 0.444,
+      "article": 0.279
+    },
+    "without_the_revoked_regulation": {
+      "doc": 0.459,
+      "article": 0.295
+    },
+    "without_the_grown_documents_never_cited": {
+      "doc": 0.469,
+      "article": 0.305
+    }
+  }
+}
