@@ -354,3 +354,27 @@ def test_report_and_summary_show_how_many_distinct_laws_were_retrieved() -> None
     report = score([chunk("Lei nº 2"), chunk("Lei nº 2"), chunk("Lei nº 1", "8")])
     assert report["mean_laws_retrieved"] == 2.0
     assert "mean distinct laws retrieved: 2.0" in summary(report)
+
+
+def test_an_ambiguous_name_is_not_a_law_outside_the_corpus() -> None:
+    documents = {"Lei nº 1": "x", "IN SRF nº 84, de 1979": "a", "IN SRF nº 84, de 2001": "b"}
+    dataset = DATASET.model_copy(update={"documents": documents})
+    row = PERFECT["001"].model_copy(update={"citations": [Citation(doc_id="IN SRF nº 84")]})
+
+    report = evaluate(dataset, {"001": row}, ids=["001"], other_ids=[])
+
+    assert report["ambiguous_citations"] == 1
+    assert "citation.outside_corpus" not in report["errors"]
+    assert report["metrics"]["doc_f1"]["mean"] == 0
+
+
+def test_stated_values_and_admitted_gaps_are_counted() -> None:
+    row = PERFECT["001"].model_copy(
+        update={"answer": "R$ 100,00 ou R$ 999,00.", "insufficient": True}
+    )
+
+    report = evaluate(DATASET, {"001": row}, ids=["001"], other_ids=[])
+
+    assert report["values_stated"] == {"stated": 2, "in_gold": 1}
+    assert report["insufficient_answers"] == 1
+    assert "values stated that are in the gold answer: 1 of 2" in summary(report)

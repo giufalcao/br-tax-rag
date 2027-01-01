@@ -51,7 +51,13 @@ def test_the_schema_is_strict() -> None:
 
 
 def test_a_good_reply_becomes_a_prediction_with_its_usage() -> None:
-    text = json.dumps({"answer": "R$ 1.", "citations": [{"law": "Lei nº 1", "article": None}]})
+    text = json.dumps(
+        {
+            "answer": "R$ 1.",
+            "citations": [{"law": "Lei nº 1", "article": None}],
+            "insufficient": False,
+        }
+    )
     retrieved = [Retrieved(doc_id="Lei nº 1", score=1.0, in_context=True)]
     row, failure = predict(QUESTION, retrieved, reply(text))
     assert failure is None
@@ -82,3 +88,14 @@ def test_both_variants_say_which_tax_year_the_questions_are_about() -> None:
     for context in (None, []):
         instructions = build_request(QUESTION, context).instructions
         assert "exercício de 2024, ano-calendário de 2023" in instructions
+
+
+def test_both_variants_ask_the_same_things_except_where_the_answer_comes_from() -> None:
+    closed = build_request(QUESTION, None).instructions
+    rag = build_request(QUESTION, []).instructions
+
+    own = closed.removesuffix(" Use o seu próprio conhecimento.")
+    assert own == rag.removesuffix(" Use os trechos de legislação fornecidos.")
+    assert "número e o ano" in own
+    assert "insufficient" in own
+    assert "insufficient" in build_request(QUESTION, None).schema_["required"]

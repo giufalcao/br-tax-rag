@@ -99,12 +99,18 @@ def _score(
         if gold_articles:
             metrics["article_f1"] = precision_recall_f1(cited_articles, gold_articles)[2]
     resolved = {resolver.resolve(c.doc_id) for c in prediction.citations}
-    signals["outside_corpus"] = None in resolved
+    ambiguous = sum(resolver.is_ambiguous(c.doc_id) for c in prediction.citations)
+    signals["outside_corpus"] = any(
+        resolver.resolve(c.doc_id) is None and not resolver.is_ambiguous(c.doc_id)
+        for c in prediction.citations
+    )
     signals["invented"] = has_retrieval and bool(resolved - {None} - set(ranked))
 
     gold_values = extract_values(question.answer)
     values = extract_values(prediction.answer)
+    stated = {"stated": 0, "in_gold": 0}
     if gold_values:
+        stated = {"stated": len(values), "in_gold": len(values & gold_values)}
         metrics["values_recall"] = len(values & gold_values) / len(gold_values)
         funnel["values"] = signals["values_ok"] = gold_values <= values
         signals["conflicting_value"] = conflicts(values, gold_values)
@@ -115,6 +121,8 @@ def _score(
         "funnel": funnel,
         "complete": complete,
         "errors": classify(Signals(**signals)),
+        "ambiguous_citations": ambiguous,
+        "values_stated": stated,
         "extra_values": sorted(f"{kind}:{v}" for kind, v in values - gold_values),
     }
 
@@ -213,6 +221,11 @@ def evaluate(
         "mean_articles_per_chunk": _mean_articles(used),
         "mean_laws_retrieved": _mean_laws(used, resolver),
         "metrics": _means(rows, names),
+        "ambiguous_citations": sum(r["ambiguous_citations"] for r in rows),
+        "values_stated": {
+            key: sum(r["values_stated"][key] for r in rows) for key in ("stated", "in_gold")
+        },
+        "insufficient_answers": sum(p.insufficient for p in used),
         "funnel": funnel,
         "errors": {e: {"primary": primary[e], "any": every[e]} for e in sorted(every)},
         "slices": {
@@ -266,6 +279,10 @@ def summary(report: dict[str, Any]) -> str:
         "|---|---|---|",
         *(f"| {k} | {v['mean']:.4f} | {v['n']} |" for k, v in report["metrics"].items()),
         "rouge_l and bleu: word overlap, for reference only, not a quality score",
+        f"values stated that are in the gold answer: {report['values_stated']['in_gold']} "
+        f"of {report['values_stated']['stated']}",
+        f"answers saying the information is not enough: {report['insufficient_answers']}",
+        f"ambiguous citations: {report['ambiguous_citations']}",
         "",
         "| funnel | passed (any gold) | all gold documents | of |",
         "|---|---|---|---|",

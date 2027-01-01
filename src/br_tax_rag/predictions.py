@@ -28,6 +28,7 @@ class Prediction(_Strict):
     retrieved: list[Retrieved]  # in rank order
     answer: str
     citations: list[Citation]
+    insufficient: bool = False  # the system said it could not answer
     input_tokens: NonNegativeInt = 0
     output_tokens: NonNegativeInt = 0
     reasoning_tokens: NonNegativeInt = 0  # part of the output tokens

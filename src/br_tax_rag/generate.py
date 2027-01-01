@@ -12,14 +12,13 @@ _TASK = (
     "As perguntas são sobre o exercício de 2024, ano-calendário de 2023. "
     "Responda em português, de forma direta, com os valores, prazos e percentuais que a "
     "pergunta pedir. Em citations, liste cada norma e artigo em que a resposta se apoia: "
-    'law é o nome da norma (por exemplo "Lei nº 9.250") e article é só o número do artigo, '
-    "ou null se não houver."
+    "law é o nome da norma com o número e o ano, quando souber o ano com segurança "
+    '(por exemplo "Lei nº 9.250, de 1995"), e article é só o número do artigo, ou null se '
+    "não houver. Se não tiver informação suficiente para responder, diga isso na resposta e "
+    "marque insufficient como true."
 )
 _CLOSED_BOOK = " Use o seu próprio conhecimento."
-_WITH_EXCERPTS = (
-    " Use os trechos de legislação fornecidos e cite apenas o que usou, com o nome da norma "
-    "como aparece no trecho. Se os trechos não bastarem, diga isso na resposta."
-)
+_WITH_EXCERPTS = " Use os trechos de legislação fornecidos."
 
 
 class _Citation(BaseModel):
@@ -34,6 +33,7 @@ class _Answer(BaseModel):
 
     answer: str
     citations: list[_Citation]
+    insufficient: bool
 
 
 def build_request(question: Question, context: list[Chunk] | None) -> Request:
@@ -57,7 +57,7 @@ def predict(
 ) -> tuple[Prediction, str | None]:
     """(the row, what failed). A reply that cannot be used is an empty answer, and still costs."""
     failure: str | None = None if reply.status == "ok" else reply.status
-    answer = _Answer(answer="", citations=[])
+    answer = _Answer(answer="", citations=[], insufficient=False)
     if failure is None:
         try:
             answer = _Answer.model_validate_json(reply.text)
@@ -68,6 +68,7 @@ def predict(
             question_id=question.id,
             retrieved=retrieved,
             answer=answer.answer,
+            insufficient=answer.insufficient,
             citations=[Citation(doc_id=c.law, article=c.article) for c in answer.citations],
             input_tokens=reply.usage.input_tokens,
             output_tokens=reply.usage.output_tokens,

@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-TAXONOMY_VERSION = 2
+TAXONOMY_VERSION = 3
 
 
 @dataclass(frozen=True)

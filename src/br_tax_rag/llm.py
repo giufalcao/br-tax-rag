@@ -265,7 +265,9 @@ class FakeLlm:
         if found:
             article = found[2] if found[2] != "nenhum" else None
             citations = [{"law": found[1], "article": article}]
-        text = json.dumps({"answer": "Resposta inventada.", "citations": citations})
+        text = json.dumps(
+            {"answer": "Resposta inventada.", "citations": citations, "insufficient": False}
+        )
         status: Literal["ok", "refusal", "incomplete"] = "ok"
         if "MALFORMADA" in request.input:
             text = "not json"

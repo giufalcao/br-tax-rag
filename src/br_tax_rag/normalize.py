@@ -105,6 +105,12 @@ class LawResolver:
             if year:
                 self._years.setdefault(doc_id, set()).add(year)
 
+    def is_ambiguous(self, mention: str) -> bool:
+        """Several documents carry this name and nothing in it tells them apart."""
+        key, _ = _parse(mention)
+        candidates = self._keys.get(key, set()) if key else set()
+        return len(candidates) > 1 and self.resolve(mention) is None
+
     def resolve(self, mention: str) -> str | None:
         exact = self._exact.get(_plain(mention))
         if exact:
