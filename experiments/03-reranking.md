@@ -86,3 +86,16 @@ Measured after the search decision, on the 501 development questions, against th
 | Gold values in the answer | 0.292 | 0.344 | -0.001 to +0.105 |
 
 Citations improve, by article only just. No clear change in values. The answers cost US$ 0.19.
+
+### Test split, once, with the system frozen
+
+214 questions, against the baseline on the same split. The baseline was labelled before the one-article fix.
+
+| Metric | Baseline | Current | Change, 95% interval |
+|---|---|---|---|
+| Article recall@5 | 0.370 | 0.447 | +0.032 to +0.124 |
+| Article citation F1 | 0.336 | 0.404 | +0.021 to +0.117 |
+| Law citation F1 | 0.445 | 0.528 | +0.041 to +0.125 |
+| Document recall@5 | 0.612 | 0.655 | +0.006 to +0.081 |
+| Gold values in the answer | 0.292 | 0.280 | -0.097 to +0.068 |
+
