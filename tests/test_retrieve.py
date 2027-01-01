@@ -1,6 +1,6 @@
-from br_tax_rag.chunking import Chunk
 import pytest
 
+from br_tax_rag.chunking import Chunk
 from br_tax_rag.data import Question
 from br_tax_rag.embed import FakeEmbedder
 from br_tax_rag.index import Index
