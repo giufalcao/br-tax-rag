@@ -7,6 +7,7 @@ from collections.abc import Collection, Hashable, Sequence
 from collections.abc import Set as AbstractSet
 from typing import Any
 
+from br_tax_rag.copied import LABELS, LEAKED
 from br_tax_rag.data import Dataset, Question
 from br_tax_rag.errors import TAXONOMY_VERSION, Signals, classify
 from br_tax_rag.metrics.citations import precision_recall_f1
@@ -146,6 +147,40 @@ def _means(rows: list[dict[str, Any]], names: list[str]) -> dict[str, dict[str, 
     return result
 
 
+def _without_leak(
+    rows: list[dict[str, Any]], names: list[str], labels: dict[str, str]
+) -> dict[str, dict[str, float]]:
+    return _means([r for r in rows if labels[r["id"]] not in LEAKED], names)
+
+
+def _copy_summary(
+    rows: list[dict[str, Any]], names: list[str], labels: dict[str, str]
+) -> dict[str, Any]:
+    counts = Counter(labels[r["id"]] for r in rows)
+    return {
+        "copy_counts": {label: counts[label] for label in LABELS},
+        "metrics_without_leak": _without_leak(rows, names, labels),
+    }
+
+
+def _leak_table(report: dict[str, Any]) -> list[str]:
+    if "metrics_without_leak" not in report:
+        return []
+    lower = report.get("metrics_without_leak_25", {})
+    counts = ", ".join(f"{label} {n}" for label, n in report["copy_counts"].items())
+    return [
+        "| metric without leak and unreviewed | mean | n | mean, copied from 25% | n |",
+        "|---" * 5 + "|",
+        *(
+            f"| {name} | {v['mean']:.4f} | {v['n']} | "
+            + (f"{lower[name]['mean']:.4f} | {lower[name]['n']} |" if name in lower else "- | 0 |")
+            for name, v in report["metrics_without_leak"].items()
+        ),
+        f"answers by how they were copied: {counts}",
+        "",
+    ]
+
+
 def _mean_articles(used: list[Prediction]) -> float | None:
     """How wide the labels are: over-wide ones raise recall without finding anything better."""
     widths = [
@@ -188,11 +223,14 @@ def evaluate(
     other_ids: list[str],
     closed_book: bool = False,
     budget: int | None = None,
+    copy: dict[str, str] | None = None,
+    copy_25: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Score the questions in ids. other_ids is the other side of the split.
 
     closed_book is for a system without search: retrieval is left out of the report.
     Otherwise retrieving nothing scores zero.
+    copy and copy_25 label how much of each answer is copied, with the threshold at 50% and 25%.
     """
     missing = sorted(set(ids) - set(predictions))
     if missing:
@@ -222,6 +260,10 @@ def evaluate(
             if every_doc:
                 funnel[stage] = {"passed": sum(seen), "all": sum(every_doc), "of": len(seen)}
 
+    if copy is not None:
+        for row in rows:
+            row["copy"] = copy[row["id"]]
+
     primary = Counter(r["errors"][0] for r in rows if r["errors"])
     every = Counter(e for r in rows for e in r["errors"])
 
@@ -236,6 +278,8 @@ def evaluate(
         }
         for dimension, label in labels.items():
             groups.setdefault(dimension, {}).setdefault(label, []).append(row)
+        if copy is not None:
+            groups.setdefault("copy", {}).setdefault(copy[question.id], []).append(row)
     latencies = [p.latency_ms for p in used]
     total = sum(p.cost_usd for p in used)
     return {
@@ -248,6 +292,12 @@ def evaluate(
         "mean_articles_per_chunk": _mean_articles(used),
         "mean_laws_retrieved": _mean_laws(used, resolver),
         "metrics": _means(rows, names),
+        **({} if copy is None else _copy_summary(rows, names, copy)),
+        **(
+            {}
+            if copy_25 is None
+            else {"metrics_without_leak_25": _without_leak(rows, names, copy_25)}
+        ),
         "ambiguous_citations": sum(r["ambiguous_citations"] for r in rows),
         "values_stated": {
             key: sum(r["values_stated"][key] for r in rows) for key in ("stated", "in_gold")
@@ -257,7 +307,11 @@ def evaluate(
         "errors": {e: {"primary": primary[e], "any": every[e]} for e in sorted(every)},
         "slices": {
             dimension: {
-                label: {"n": len(group), "metrics": _means(group, list(SLICE_METRICS))}
+                label: {
+                    "n": len(group),
+                    # How much was copied matters for every metric.
+                    "metrics": _means(group, names if dimension == "copy" else list(SLICE_METRICS)),
+                }
                 for label, group in sorted(labels.items())
             }
             for dimension, labels in groups.items()
@@ -296,6 +350,7 @@ def summary(report: dict[str, Any]) -> str:
     laws = report["mean_laws_retrieved"]
     widths += [] if laws is None else [f"mean distinct laws retrieved: {laws}"]
     lines = [
+        *_leak_table(report),
         f"mode: {report['mode']}",
         f"{report['questions']} questions, "
         f"{report['excluded_without_reference']} without reference, "

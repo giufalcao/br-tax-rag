@@ -11,10 +11,13 @@ from br_tax_rag.embed import MissingExtra
 logger = logging.getLogger("br_tax_rag")
 
 CANDIDATES = 20
+# The scores on disk without it in their key were computed with this one.
+_FIRST_MAX_LENGTH = 1024
 
 
 class Reranker(Protocol):
-    name: str
+    name: str  # holds the revision of the model
+    max_length: int  # tokens of a pair that are read
 
     def score(self, query: str, texts: list[str]) -> list[float]:
         """One score per text, higher is closer."""
@@ -25,6 +28,7 @@ class FakeReranker:
     """For tests: the share of the question's words found in the text."""
 
     name = "fake"
+    max_length = _FIRST_MAX_LENGTH
 
     def score(self, query: str, texts: list[str]) -> list[float]:
         wanted = set(query.lower().split())
@@ -37,6 +41,7 @@ class BgeReranker:
     _REPO = "BAAI/bge-reranker-v2-m3"
     _REVISION = "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"
     name = f"{_REPO}@{_REVISION}"
+    max_length = _FIRST_MAX_LENGTH
     _FILES = [
         "config.json",
         "model.safetensors",
@@ -56,7 +61,7 @@ class BgeReranker:
         path = snapshot_download(self._REPO, revision=self._REVISION, allow_patterns=self._FILES)
         device = "mps" if torch.backends.mps.is_available() else "cpu"
         logger.info("reranker %s on %s", self.name, device)
-        self._model = CrossEncoder(str(Path(path)), device=device, max_length=1024)
+        self._model = CrossEncoder(str(Path(path)), device=device, max_length=self.max_length)
 
     def score(self, query: str, texts: list[str]) -> list[float]:
         pairs = [(query, text) for text in texts]
@@ -68,11 +73,15 @@ class CachedReranker:
     """Scores are kept on disk: two runs over the same pairs compute them once."""
 
     def __init__(self, reranker: Reranker, path: Path) -> None:
-        self._reranker, self._path, self.name = reranker, path, reranker.name
+        self._reranker, self._path = reranker, path
+        self.name, self.max_length = reranker.name, reranker.max_length
         self._scores: dict[str, float] = json.loads(path.read_text()) if path.exists() else {}
 
     def _key(self, query: str, text: str) -> str:
-        return hashlib.sha256(json.dumps([self.name, query, text]).encode()).hexdigest()
+        key: list[str | int] = [self.name, query, text]
+        if self.max_length != _FIRST_MAX_LENGTH:
+            key.append(self.max_length)
+        return hashlib.sha256(json.dumps(key).encode()).hexdigest()
 
     def score(self, query: str, texts: list[str]) -> list[float]:
         keys = [self._key(query, text) for text in texts]

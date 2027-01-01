@@ -1,4 +1,4 @@
-"""Command line: download, split, index, retrieve, estimate, answer, evaluate."""
+"""Command line: download, split, index, retrieve, estimate, answer, evaluate, paraphrase."""
 
 import argparse
 import json
@@ -9,6 +9,7 @@ import time
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from br_tax_rag.bm25 import Bm25
 from br_tax_rag.chunking import (
@@ -21,6 +22,7 @@ from br_tax_rag.chunking import (
     leaks,
 )
 from br_tax_rag.compare import compare
+from br_tax_rag.copied import LABEL_VERSION, label_answers, load_review, quoting_documents
 from br_tax_rag.data import DataFormatError, Dataset, Question, load_dataset, load_split
 from br_tax_rag.data_v2 import load_v2
 from br_tax_rag.download import HashMismatch, download
@@ -44,11 +46,19 @@ from br_tax_rag.llm import (
     read_spent,
     worst_case_usd,
 )
+from br_tax_rag.paraphrase import find_paraphrases
 from br_tax_rag.predictions import (
     InvalidPredictions,
     Prediction,
     Retrieved,
     load_predictions,
+)
+from br_tax_rag.provenance import (
+    code_version,
+    file_sha256,
+    read_sidecar,
+    sha256,
+    write_sidecar,
 )
 from br_tax_rag.reading import (
     Case,
@@ -65,6 +75,7 @@ from br_tax_rag.retrieve import IN_CONTEXT, oracle_context, retrieve, search
 from br_tax_rag.split import make_split
 
 SEED = 2024
+LEAK_REVIEW = Path("configs/leak_review_v2.json")
 EMBEDDERS = {"bge-m3": BgeM3.name, "fake": "fake"}
 MODELS: dict[str, Callable[[], Llm]] = {MODEL: OpenAILlm, "fake": FakeLlm}
 MODES = ("closed-book", "rag", "oracle")
@@ -125,6 +136,15 @@ def _parse(argv: list[str] | None) -> tuple[argparse.Namespace, argparse.Argumen
     )
     counting.add_argument("predictions", type=Path)
     counting.add_argument("--verbose", action="store_true", help="show the traceback")
+    rewritten = commands.add_parser(
+        "paraphrase", help="clean answers close to a chunk, to read by hand"
+    )
+    rewritten.add_argument("--dataset", choices=("v2",), default="v2")
+    rewritten.add_argument("--data", type=Path, help="default: data/v2")
+    rewritten.add_argument("--index", type=Path, help="default: data/index-v2")
+    rewritten.add_argument("--out", type=Path, required=True)
+    rewritten.add_argument("--leak-review", type=Path, default=LEAK_REVIEW)
+    rewritten.add_argument("--verbose", action="store_true", help="show the traceback")
     for name in (
         "download",
         "split",
@@ -161,6 +181,11 @@ def _parse(argv: list[str] | None) -> tuple[argparse.Namespace, argparse.Argumen
             command.add_argument("--embedder", choices=EMBEDDERS, default="bge-m3")
             command.add_argument("--chunking", choices=CHUNKINGS, default="fixed")
         if name == "retrieve":
+            command.add_argument(
+                "--exclude-quoting",
+                action="store_true",
+                help="rank as if the documents that quote the manual were not indexed",
+            )
             command.add_argument("--out", type=Path, help="default: data/predictions-SPLIT.jsonl")
             command.add_argument(
                 "--depth",
@@ -190,6 +215,12 @@ def _parse(argv: list[str] | None) -> tuple[argparse.Namespace, argparse.Argumen
                 choices=("baseline", "final"),
             )
         if name == "evaluate":
+            command.add_argument(
+                "--leak-review",
+                type=Path,
+                default=LEAK_REVIEW,
+                help="verdicts on the copied answers of v2",
+            )
             command.add_argument(
                 "--closed-book",
                 action="store_true",
@@ -238,6 +269,9 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     if args.command == "index":
         _index(args)
         return
+    if args.command == "paraphrase":
+        _paraphrase(args)
+        return
     if getattr(args, "split", "dev") == "test" and not args.milestone:
         parser.error("the test split needs --milestone (baseline or final)")
     if getattr(args, "mode", None) == "oracle" and args.split == "test":
@@ -263,6 +297,11 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
         return
     predictions = load_predictions(args.predictions, {q.id for q in dataset.questions})
     other = "test" if args.split == "dev" else "dev"
+    copy = copy_25 = None
+    if args.dataset == "v2":
+        review = load_review(args.leak_review)
+        copy = label_answers(dataset, review)
+        copy_25 = label_answers(dataset, review, threshold=0.25)
     report = evaluate(
         dataset,
         predictions,
@@ -270,8 +309,18 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
         other_ids=split[other],
         closed_book=args.closed_book,
         budget=args.budget,
+        copy=copy,
+        copy_25=copy_25,
     )
-    report = {"split": args.split, "milestone": args.milestone, **report}
+    produced = {}
+    if args.dataset == "v2":
+        produced["produced_by"] = {
+            "predictions_sha256": file_sha256(args.predictions),
+            "label_version": LABEL_VERSION,
+            "leak_review_sha256": file_sha256(args.leak_review),
+            "run": read_sidecar(args.predictions),
+        }
+    report = {"split": args.split, "milestone": args.milestone, **produced, **report}
     out = args.out or Path("report.json" if args.dataset == "v1" else "report-v2.json")
     out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
     print(summary(report))
@@ -390,11 +439,26 @@ def _index(args: argparse.Namespace) -> None:
             chunk.model_copy(update={"tokens": count})
             for chunk, count in zip(chunks, counts, strict=True)
         ]
-    Index.build(chunks, embedder).save(args.index)
+    chunking = args.chunking if args.dataset == "v2" else None
+    Index.build(chunks, embedder, chunking).save(args.index)
     print(
         f"{len(chunks)} chunks from {len({c.doc_id for c in chunks})} documents, "
         f"{sum(not c.articles for c in chunks)} without article, "
         f"{time.perf_counter() - started:.1f} s"
+    )
+
+
+def _paraphrase(args: argparse.Namespace) -> None:
+    dataset, _ = _load(args)
+    labels = label_answers(dataset, load_review(args.leak_review))
+    index = Index.load(args.index)
+    answers = {q.id: q.answer for q in dataset.questions}
+    found = find_paraphrases(answers, labels, index, load_embedder(index.embedder))
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(found, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(
+        f"{len(found['candidates'])} clean answers at or above {found['threshold']:.4f}, "
+        f"the median of {found['known_copies']} known copies, written to {args.out}"
     )
 
 
@@ -413,16 +477,56 @@ def _reranker(args: argparse.Namespace, index: Index) -> Reranker | None:
     return CachedReranker(BgeReranker(), Path("data/rerank-scores.json"))
 
 
+def _provenance(
+    args: argparse.Namespace, index: Index | None, reranker: Reranker | None, depth: int = 0
+) -> dict[str, Any]:
+    """index is None when nothing is searched."""
+    manifest = file_sha256(MANIFESTS[args.dataset])
+    found = (
+        None
+        if index is None
+        else {
+            "chunking": index.chunking,
+            "embedder": index.embedder,
+            "chunks": len(index.chunks),
+            "chunks_sha256": index.sha256,
+        }
+    )
+    search = (
+        None
+        if index is None
+        else {
+            "search": args.search,
+            "rerank": reranker.name if reranker else None,
+            "candidates": args.candidates,
+            "depth": depth,
+            "exclude_quoting": getattr(args, "exclude_quoting", False),
+        }
+    )
+    return {
+        "command": args.command,
+        "code": code_version(),
+        "dataset": {"id": args.dataset, "manifest_sha256": manifest},
+        "split": args.split,
+        "index": found,
+        "search": search,
+    }
+
+
 def _retrieve(args: argparse.Namespace, dataset: Dataset, ids: list[str]) -> None:
     index = Index.load(args.index)
     wanted = set(ids)
     questions = [q for q in dataset.questions if q.id in wanted]
+    reranker = _reranker(args, index)
+    produced = _provenance(args, index, reranker, args.depth)  # of the index as it is on disk
+    if args.exclude_quoting:
+        index = index.without(quoting_documents(dataset.documents))
     rows = retrieve(
         index,
         questions,
         load_embedder(index.embedder),
         _keywords(args, index),
-        _reranker(args, index),
+        reranker,
         args.depth,
         args.candidates,
     )
@@ -430,21 +534,29 @@ def _retrieve(args: argparse.Namespace, dataset: Dataset, ids: list[str]) -> Non
     out = args.out or Path(f"data/{name}-{args.split}.jsonl")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("".join(row.model_dump_json() + "\n" for row in rows), encoding="utf-8")
+    write_sidecar(out, produced)
     print(f"{len(rows)} questions of the {args.split} split written to {out}")
 
 
 def _requests(
-    args: argparse.Namespace, dataset: Dataset, mode: str, questions: list[Question]
+    args: argparse.Namespace,
+    dataset: Dataset,
+    mode: str,
+    questions: list[Question],
+    index: Index | None = None,
+    reranker: Reranker | None = None,
 ) -> list[tuple[Question, list[Retrieved], Request]]:
     if mode == "closed-book":
         return [(q, [], build_request(q, None)) for q in questions]
-    index = Index.load(args.index)
+    if index is None:
+        index = Index.load(args.index)
+        reranker = _reranker(args, index)
     found = search(
         index,
         questions,
         load_embedder(index.embedder),
         _keywords(args, index),
-        _reranker(args, index),
+        reranker,
         candidates=getattr(args, "candidates", CANDIDATES),
     )
     if mode == "oracle":
@@ -537,10 +649,20 @@ def _answer(args: argparse.Namespace, dataset: Dataset, ids: list[str]) -> None:
     for name in ("openai", "httpx", "httpcore"):
         logging.getLogger(name).setLevel(logging.WARNING)
     questions = _questions(dataset, ids)[: args.limit]
-    requests = _requests(args, dataset, args.mode, questions)
+    index = None if args.mode == "closed-book" else Index.load(args.index)
+    reranker = None if index is None else _reranker(args, index)
+    requests = _requests(args, dataset, args.mode, questions, index, reranker)
     name = "predictions" if args.dataset == "v1" else "predictions-v2"
     out = args.out or Path(f"data/{name}-{args.mode}-{args.split}.jsonl")
     out.parent.mkdir(parents=True, exist_ok=True)
+    prompts = "".join(request.model_dump_json() for _, _, request in requests)
+    model = {
+        "name": args.model,
+        "mode": args.mode,
+        "limit": args.limit,
+        "prompt_sha256": sha256(prompts.encode()),
+    }
+    write_sidecar(out, {**_provenance(args, index, reranker), "model": model})
     budget = Budget(LEDGERS[args.model])
     llm: Llm = MODELS[args.model]()
     cache = CachedLlm(llm, CACHE, budget)
