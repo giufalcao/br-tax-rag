@@ -124,7 +124,7 @@ Referências: [Lewis et al.](https://arxiv.org/abs/2008.02637), sobre a sobrepos
 
 ### Versão 2: base mais completa e trechos cortados por artigo
 
-A versão 2 roda sobre uma [base reconstruída](https://github.com/eduseiti/br-taxqa-r_v2.0) com referências corrigidas, então **os números dela não se comparam com os da versão 1**. Uma pergunta foi testada: trechos cortados em cada artigo, com a lei e o artigo escritos neles, dão respostas melhores que janelas de tamanho fixo? Os dois sistemas usam a mesma busca e leem a mesma quantidade de texto (2.478 tokens). Uma rodada de teste, com a regra [escrita antes](experiments/07-test-v2.md), sem as respostas vazadas.
+A versão 2 roda sobre uma [base reconstruída](https://github.com/eduseiti/br-taxqa-r_v2.0) com referências corrigidas, então **os números dela não se comparam com os da versão 1**. Uma pergunta foi testada: trechos cortados em cada artigo, com a lei e o artigo escritos neles, dão respostas melhores que janelas de tamanho fixo? Os dois sistemas usam busca híbrida com reranking e leem a mesma quantidade de texto (2.478 tokens). O de um artigo por trecho reordena 30 candidatos e o de janelas fixas, 20, porque trechos menores precisam de mais para preencher esse espaço. Uma rodada de teste, com a regra [escrita antes](experiments/07-test-v2.md), sem as respostas vazadas.
 
 | Teste | Janelas fixas | Um artigo por trecho | Mudança, intervalo de 95% |
 |---|---|---|---|

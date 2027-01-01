@@ -124,7 +124,7 @@ Background: [Lewis et al.](https://arxiv.org/abs/2008.02637) on overlap between 
 
 ### Version 2: a fuller corpus and passages cut by article
 
-Version 2 runs on a [rebuilt corpus](https://github.com/eduseiti/br-taxqa-r_v2.0) with corrected references, so **its numbers don't compare with version 1**. One question was tested: do passages cut at each article, with the law and article written on them, give better answers than fixed-size windows? Both systems use the same search and read the same amount of text (2,478 tokens). One test run, rule [written before it](experiments/07-test-v2.md), without leaked answers.
+Version 2 runs on a [rebuilt corpus](https://github.com/eduseiti/br-taxqa-r_v2.0) with corrected references, so **its numbers don't compare with version 1**. One question was tested: do passages cut at each article, with the law and article written on them, give better answers than fixed-size windows? Both systems use hybrid search with reranking and read the same amount of text (2,478 tokens). One article per passage reranks 30 candidates and fixed windows 20, because shorter passages need more to fill it. One test run, rule [written before it](experiments/07-test-v2.md), without leaked answers.
 
 | Test split | Fixed windows | One article per passage | Change, 95% interval |
 |---|---|---|---|
