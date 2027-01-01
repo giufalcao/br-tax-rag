@@ -15,26 +15,110 @@
 
 Feito por [Giulia Falcão](https://giufalcao.vercel.app), Senior ML Engineer.
 
+## O que eu fiz, em resumo
+
+- **Escrevi a avaliação primeiro.** As notas vêm de regras, então as mesmas respostas sempre geram o mesmo relatório.
+- **Descobri que a base pública estava incompleta**, passei para uma reconstruída e medi de novo do zero.
+- **Detectei respostas vazadas.** Alguns pareceres da base transcrevem o manual de onde vieram as perguntas. Essas respostas ficam fora da nota principal.
+- **Localizei o limite antes de otimizar.** Entregando os artigos citados ao modelo, o F1 de citação de artigo foi de 0,37 para 0,58, então valia trabalhar na busca.
+- **Rejeitei minhas próprias hipóteses** quando os números não se sustentaram, e não afirmei um ganho que o teste não mostrava.
+- **Mantive custo e reprodução sob controle:** US$ 1,89 de API no projeto inteiro, dados fixados por versão e imagens Docker para os testes e para o sistema real.
+
 ## Sumário
 
 1. [O problema](#o-problema)
-2. [Resultados](#resultados)
-3. [Da linha de base até hoje](#da-linha-de-base-até-hoje)
-4. [Análise exploratória do corpus](#análise-exploratória-do-corpus)
-5. [Arquitetura](#arquitetura)
-6. [Como rodar](#como-rodar)
-7. [Avaliação](#avaliação)
-8. [Decisões](#decisões)
-9. [Limites e próximos passos](#limites-e-próximos-passos)
+2. [Desenho do sistema](#desenho-do-sistema)
+3. [Avaliação](#avaliação)
+4. [Resultados](#resultados)
+5. [Da linha de base até hoje](#da-linha-de-base-até-hoje)
+6. [Análise exploratória do corpus](#análise-exploratória-do-corpus)
+7. [Decisões](#decisões)
+8. [Limites e próximos passos](#limites-e-próximos-passos)
+9. [Como rodar](#como-rodar)
 10. [Dados e licença](#dados-e-licença)
 
 ## O problema
 
 Alguém pergunta, em português do dia a dia, se pode deduzir uma despesa. O sistema precisa responder e citar a lei e o artigo por trás da resposta. Uma resposta fluente não basta. Tem que chegar à lei certa, ao artigo certo e ao número certo. Se errar, a pessoa deduz o que não pode, ou paga mais imposto do que devia.
 
-A base tem 715 perguntas reais, cada uma com uma resposta de referência e suas fontes legais, e 461 textos legais. Separei as perguntas em 501 para desenvolvimento e 214 para teste.
+A base tem 715 perguntas reais, cada uma com uma resposta de referência e suas fontes legais, e 461 textos legais (453 na base reconstruída da versão 2). Separei as perguntas em 501 para desenvolvimento e 214 para teste.
 
 Métrica principal: **F1 de citação de artigo**, que equilibra citar todos os artigos necessários e citar só os necessários. O máximo é 1,0. As notas vêm de regras, não de um modelo.
+
+## Desenho do sistema
+
+![Base, trechos, busca híbrida, reranking, resposta, e como a resposta é medida](assets/architecture.svg)
+
+As restrições: uma pessoa, um notebook, US$ 5 de API, textos legais em português e respostas que precisam apontar um artigo.
+
+São dois caminhos. A **indexação** roda uma vez: baixar numa versão fixa, cortar os documentos, gerar os embeddings, salvar. A **resposta** roda a cada pergunta: buscar, reordenar, montar um contexto de 2.478 tokens, chamar o modelo, ler as citações.
+
+| Componente | O que uso | Por quê | O que não usei, e por quê |
+|---|---|---|---|
+| Trechos | um artigo cada, com a lei escrita nele | a resposta precisa citar um artigo | parágrafos e incisos como trechos: mesma nota, quase três vezes mais trechos |
+| Embeddings | `BAAI/bge-m3`, local | multilíngue, sem custo por chamada, versão fixa | embedding hospedado: uma conta a cada experimento |
+| Palavras-chave | BM25, juntado por posição no ranking | número de lei e termo jurídico são palavras exatas | busca híbrida sem reranking: não passou na regra |
+| Vetores | um array NumPy, busca exata | 20.816 trechos ocupam 85 MB | banco vetorial: nada aqui precisa ainda |
+| Reranker | `BAAI/bge-reranker-v2-m3`, local | o texto certo estava entre os candidatos, mal ordenado | 50 candidatos: mais lento, sem ganho claro no que o modelo lê |
+| Gerador | `gpt-6-luna`, saída estruturada | cerca de US$ 0,0004 por resposta | um modelo maior: não testado |
+| Travas | teto de gasto, cache de respostas, teste atrás de uma opção | repetir não custa duas vezes, e o teste não abre por acidente | |
+
+Indexar leva uns 21 minutos num notebook Apple Silicon. Na versão 1, a busca levava 2,3 s por pergunta e a geração, cerca de 1,4 s.
+
+**O que este desenho não tem, e produção precisaria:** um serviço na frente, monitoramento do que as pessoas perguntam, um jeito de atualizar a base quando uma lei muda, uma checagem que recuse quando as fontes não sustentam a resposta e uma pessoa revisando. Não construí nem medi nada disso.
+
+<details>
+<summary>Módulos</summary>
+
+| Módulo em `src/br_tax_rag/` | Responsabilidade |
+|---|---|
+| `download.py`, `data.py`, `split.py` | baixar a base numa revisão fixa, carregar e separar as perguntas |
+| `chunking.py`, `articles.py` | os trechos e os artigos que cada um contém |
+| `embed.py`, `index.py`, `bm25.py`, `rerank.py`, `retrieve.py` | busca |
+| `generate.py`, `llm.py` | a resposta, o cache e o teto de gasto |
+| `metrics/`, `normalize.py`, `report.py`, `compare.py` | notas e comparação pareada entre duas rodadas |
+| `errors.py`, `reading.py` | taxonomia e leitura de erros |
+| `cli.py`, `predictions.py` | linha de comando e o formato do arquivo de respostas |
+
+</details>
+
+## Avaliação
+
+Qualquer sistema escreve uma linha JSON por pergunta. A avaliação lê esse arquivo e o gabarito. Ela não chama modelo nenhum, então o mesmo arquivo sempre gera o mesmo relatório.
+
+| Pergunta | Métrica |
+|---|---|
+| A busca achou a lei e o artigo certos? | recall, hit, precisão e nDCG em 5, 10 e 20, e MRR |
+| A resposta citou? | precisão, recall e F1 |
+| Os valores, percentuais, datas e prazos estão certos? | parcela dos valores de referência presentes |
+| Onde uma resposta errada deu errado? | primeira etapa que falhou: busca, geração ou citação |
+
+<details>
+<summary>Como as notas são calculadas</summary>
+
+O corte em 5, 10 ou 20 conta leis distintas nas notas de lei e trechos recuperados nas notas de artigo, então as duas não se comparam no mesmo k. Uma lista curta de resultados pode baixar as notas de lei, e o relatório mostra quantas leis distintas voltaram. No nDCG, um trecho ocupa uma posição para cada lei ou artigo do gabarito que traz pela primeira vez, e 1,0 significa que todos vieram primeiro. O relatório também mostra a média de artigos por trecho: confira antes de comparar sistemas que cortam as leis de formas diferentes.
+
+</details>
+
+### Vazamento
+
+As perguntas vêm do manual de perguntas e respostas da Receita. O manual não é indexado, mas alguns pareceres o transcrevem, e o próprio manual copia leis. Então a resposta pode estar dentro da base. Cada resposta de referência é marcada pelo quanto dela foi copiado:
+
+1. **Detectar.** Sequências de 13 palavras iguais às da base, o corte da [análise de contaminação do GPT-3](https://arxiv.org/abs/2005.14165). A resposta conta como copiada quando pelo menos metade dela está coberta.
+2. **Classificar.** Copiar uma lei ou um ato normativo é o que a busca deve achar. Copiar o manual por meio de um parecer é vazamento.
+3. **Ler o que as regras não decidem.** Os vereditos estão em [configs/leak_review_v2.json](configs/leak_review_v2.json). Um modelo (Claude) os leu a partir de trechos, não uma pessoa. Foram lidos na base v2.0 e conferidos nesta.
+4. **Mostrar os dois.** A nota principal tira as cópias vazadas e as não lidas. A nota completa fica ao lado.
+
+| Divisão | Limpa | Copia uma lei | Copia o ato de origem | Vazada |
+|---|---|---|---|---|
+| Desenvolvimento, 501 | 435 | 39 | 25 | 2 |
+| Teste, 214 | 189 | 15 | 10 | 0 |
+| Versão 2, desenvolvimento, 501 | 397 | 41 | 45 | 18 |
+| Versão 2, teste, 214 | 174 | 16 | 16 | 8 |
+
+Na versão 1 nenhuma resposta do teste vazou, e as notas de artigo no teste são as mesmas com o corte em um quarto. A base mais completa da versão 2 tem mais pareceres que transcrevem o manual, e lá 8 respostas do teste vazaram. Uma resposta reescrita com outras palavras não é pega. Cada relatório grava o hash das respostas avaliadas, a versão da regra de marcação e o hash dos vereditos.
+
+Referências: [Lewis et al.](https://arxiv.org/abs/2008.02637), sobre a sobreposição entre perguntas e dados de treino, e [Kapoor e Narayanan](https://arxiv.org/abs/2207.07048), sobre vazamento em pesquisa com aprendizado de máquina.
 
 ## Resultados
 
@@ -113,21 +197,84 @@ Perguntas de desenvolvimento sem respostas copiadas, com a regra escrita antes d
 
 No teste, o corte aceito não deu respostas claramente melhores. Em aberto: buscar um trecho pequeno e entregar o artigo inteiro ao modelo, filtrar regulamentos revogados e medir quantas palavras a pergunta e o texto legal têm em comum.
 
-## Arquitetura
+## Decisões
 
-![Corpus, trechos, busca híbrida, reranking, resposta e como a resposta é medida](assets/architecture.svg)
+**Na versão 2, eu rodaria um artigo por trecho.** Ele achou mais artigos citados no desenvolvimento, e nada no teste diz que responde pior. Não afirmo que responde melhor.
 
-| Módulo em `src/br_tax_rag/` | Responsabilidade |
-|---|---|
-| `download.py`, `data.py`, `split.py` | baixar a base numa revisão fixa, carregar e separar as perguntas |
-| `chunking.py`, `articles.py` | os trechos e os artigos que cada um contém |
-| `embed.py`, `index.py`, `bm25.py`, `rerank.py`, `retrieve.py` | busca |
-| `generate.py`, `llm.py` | a resposta, o cache e o teto de gasto |
-| `metrics/`, `normalize.py`, `report.py`, `compare.py` | notas e comparação pareada entre duas rodadas |
-| `errors.py`, `reading.py` | taxonomia e leitura de erros |
-| `cli.py`, `predictions.py` | linha de comando e o formato do arquivo de respostas |
+**Na versão 1 eu usaria o sistema atual, e não o deixaria responder sozinho a um contribuinte.** Ela cita melhor que a linha de base em perguntas nas quais não foi ajustada. Com F1 de artigo de 0,40, uma pessoa ainda precisa conferir a fonte.
 
-Modelos: `BAAI/bge-m3` para embeddings e `BAAI/bge-reranker-v2-m3` para reranking, ambos locais, e `gpt-6-luna` para a resposta.
+### O que cada versão entrega e o que custa
+
+| | Sem busca | Linha de base | Atual |
+|---|---|---|---|
+| F1 de artigo, teste | 0,25 | 0,34 | **0,40** |
+| Tempo de busca por pergunta | nenhum | 0,7 s | 2,3 s |
+| Modelos locais | nenhum | embeddings | embeddings e um reranker de 2,3 GB |
+| O que manter | um prompt | um índice | um índice, a busca por palavras-chave e o reranker |
+
+Estas são escolhas da versão 1. Os tempos de busca são medianas de 20 perguntas do desenvolvimento, sem cache, num notebook Apple Silicon. A resposta em si custa cerca de US$ 0,0004 por pergunta.
+
+| Cenário | Escolha | Motivo |
+|---|---|---|
+| Uma pessoa lê a resposta e confere a fonte | **Atual** | cita melhor, e 2 s são aceitáveis |
+| Uma busca que precisa responder em menos de um segundo | **Linha de base** | só o reranker já passa disso |
+
+Reordenar 20 candidatos em vez de 50 foi uma escolha feita depois de olhar o desenvolvimento. Nos 5 e 10 primeiros trechos não há diferença clara. Nos 20 primeiros, 50 candidatos se saem melhor.
+
+### O que cada escolha custa
+
+| Decisão | Por quê | Do que abro mão |
+|---|---|---|
+| As notas oficiais vêm só de regras | O mesmo arquivo sempre gera o mesmo relatório, sem custo | Regras não sabem se uma resposta em texto livre está completa |
+| Separar por pergunta, não por grupo ligado | As perguntas ligadas formam um grupo de 226, maior que o teste inteiro | Algumas perguntas do teste têm uma ligada no desenvolvimento, então o relatório dá a nota dos dois grupos separadamente |
+| Notas de lei contam leis distintas | Numa simulação, cortar as leis em mais trechos mudava o recall do mesmo ranking | Notas de lei e de artigo não se comparam no mesmo k |
+| Data de norma não conta como valor da resposta | "Lei 9.250, de 1995" era lido como algo que a resposta precisava conter | É um padrão de texto, e uma forma nunca vista pode escapar |
+| Teste usado poucas vezes | Na versão 1, uma para a linha de base e outra para o sistema final. Na versão 2, uma rodada com os dois | Demoro mais a saber o número que importa |
+
+### Metas
+
+Escritas para o desenvolvimento (501 perguntas) antes da linha de base, para eu não poder mudar depois. Uma das quatro foi atingida: a posição da primeira lei certa (MRR).
+
+| Métrica | Meta | Linha de base | Atual |
+|---|---|---|---|
+| Recall@5 por documento | 0,80 | 0,59 | 0,64 |
+| Recall@20 por documento | 0,90 | 0,78 | 0,81 |
+| Recall@5 por artigo | 0,70 | 0,37 | 0,41 |
+| MRR por documento | 0,70 | 0,65 | **0,71** |
+
+## Limites e próximos passos
+
+**Limites do sistema e da avaliação**
+
+- O teste tem 214 perguntas. Os intervalos têm cerca de 0,04 para cada lado, então um ganho real menor não aparece.
+- Na versão 2 os dois sistemas reordenam 20 e 30 candidatos, porque trechos de um artigo precisam de mais para encher o contexto. No desenvolvimento, 30 candidatos não ajudaram as janelas fixas.
+
+- Na versão 1, a cópia de algumas normas na base está incompleta. O Código Civil é só o cabeçalho, a Constituição para no art. 24, e algumas entradas são o menu de um site ou um índice no lugar da norma. No desenvolvimento, 79 dos 90 pares de lei e artigo citados que nenhum trecho carrega vêm disso, então nenhuma busca os alcança. A versão 1 mantém o corpus como foi publicado, e a versão 2 usa o reconstruído.
+- Regras não dizem se uma resposta em texto livre está completa ou correta. Uma exceção omitida, sem número, passa despercebida.
+- Algumas perguntas citam mais de 5 leis, então um sistema perfeito chega a 0,964 de recall@5 por documento no desenvolvimento.
+- Datas de norma são ignoradas por padrão de texto. Uma forma não vista nos dados pode ser lida como valor, e alguns documentos numerados podem perder uma data verdadeira.
+- Achar os valores de referência não pune um número errado a mais. Leia essa nota junto com quantos dos números informados estão certos.
+- Depois que a linha de base rodou no teste, corrigi o número de artigo anotado em um trecho.
+- A busca cobre só os documentos que a base cita, o que é mais fácil que procurar em toda a legislação tributária.
+- O modelo é chamado pelo nome, não por uma versão fixa.
+- A precisão da busca conta só o que voltou, então devolver poucos resultados não é punido.
+- Um sistema que não diz quais artigos os seus trechos contêm tira zero em artigo.
+- Referências a leis sem o ano podem ser ambíguas e ficam sem resolver.
+
+**Trabalhos futuros**
+
+| Ideia | Por que aqui | Fonte |
+|---|---|---|
+| Achar o trecho pequeno e entregar o artigo inteiro ao modelo | Cortar por artigo melhorou a busca com mais clareza que as respostas | [Prior et al.](https://arxiv.org/abs/2605.19806) |
+| Filtrar regulamentos revogados antes de ordenar | Um gêmeo revogado do regulamento principal ocupa lugar no ranking | Medido no desenvolvimento, ainda não testado |
+| Buscar com uma resposta hipotética (HyDE) | As pessoas perguntam com palavras do dia a dia, a lei responde com as dela | [Gao et al.](https://arxiv.org/abs/2212.10496) |
+| Descrever cada trecho com um modelo antes de indexar | Meu cabeçalho de uma linha não ajudou. Um contexto escrito talvez ajude | [Contextual Retrieval](https://www.anthropic.com/engineering/contextual-retrieval) |
+| Um conjunto de teste maior | Hoje ganhos abaixo de 0,04 são invisíveis | |
+| Colocar no ar: API, monitoramento e atualização da base | Nada aqui atende um usuário ainda | |
+| Aplicar o mesmo método em jurisprudência e depois em perguntas de vários turnos | Para ver se ele se sustenta fora do imposto de renda | [JurisTCU](https://arxiv.org/abs/2503.08379), [MTRAG](https://github.com/IBM/mt-rag-benchmark) |
+| Avaliar as respostas fato por fato | Regras não sabem se uma resposta está completa | |
+
+Ficam de fora por enquanto: busca por agente ([muda a arquitetura](https://recsys.substack.com/p/information-retrieval-in-2026-the) e encarece cada pergunta), treinar encoders ([Erbacher et al.](https://arxiv.org/abs/2612.31336)) e modelos de decisão pagos para reranking ([Liu et al.](https://arxiv.org/abs/2612.33328)).
 
 ## Como rodar
 
@@ -177,114 +324,6 @@ Um objeto JSON por linha, mostrado aqui em várias linhas:
 A lista `retrieved` está na ordem do ranking.
 
 </details>
-
-## Avaliação
-
-Qualquer sistema escreve uma linha JSON por pergunta. A avaliação lê esse arquivo e o gabarito. Ela não chama modelo nenhum, então o mesmo arquivo sempre gera o mesmo relatório.
-
-| Pergunta | Métrica |
-|---|---|
-| A busca achou a lei e o artigo certos? | recall, hit, precisão e nDCG em 5, 10 e 20, e MRR |
-| A resposta citou? | precisão, recall e F1 |
-| Os valores, percentuais, datas e prazos estão certos? | parcela dos valores de referência presentes |
-| Onde uma resposta errada deu errado? | primeira etapa que falhou: busca, geração ou citação |
-
-<details>
-<summary>Como as notas são calculadas</summary>
-
-O corte em 5, 10 ou 20 conta leis distintas nas notas de lei e trechos recuperados nas notas de artigo, então as duas não se comparam no mesmo k. Uma lista curta de resultados pode baixar as notas de lei, e o relatório mostra quantas leis distintas voltaram. No nDCG, um trecho ocupa uma posição para cada lei ou artigo do gabarito que traz pela primeira vez, e 1,0 significa que todos vieram primeiro. O relatório também mostra a média de artigos por trecho: confira antes de comparar sistemas que cortam as leis de formas diferentes.
-
-</details>
-
-### Vazamento
-
-As perguntas vêm do manual de perguntas e respostas da Receita. O manual não é indexado, mas alguns pareceres o transcrevem, e o próprio manual copia leis. Então a resposta pode estar dentro da base. Cada resposta de referência é marcada pelo quanto dela foi copiado:
-
-1. **Detectar.** Sequências de 13 palavras iguais às da base, o corte da [análise de contaminação do GPT-3](https://arxiv.org/abs/2005.14165). A resposta conta como copiada quando pelo menos metade dela está coberta.
-2. **Classificar.** Copiar uma lei ou um ato normativo é o que a busca deve achar. Copiar o manual por meio de um parecer é vazamento.
-3. **Ler o que as regras não decidem.** Os vereditos estão em [configs/leak_review_v2.json](configs/leak_review_v2.json). Um modelo (Claude) os leu a partir de trechos, não uma pessoa. Foram lidos na base v2.0 e conferidos nesta.
-4. **Mostrar os dois.** A nota principal tira as cópias vazadas e as não lidas. A nota completa fica ao lado.
-
-| Divisão | Limpa | Copia uma lei | Copia o ato de origem | Vazada |
-|---|---|---|---|---|
-| Desenvolvimento, 501 | 435 | 39 | 25 | 2 |
-| Teste, 214 | 189 | 15 | 10 | 0 |
-| Versão 2, desenvolvimento, 501 | 397 | 41 | 45 | 18 |
-| Versão 2, teste, 214 | 174 | 16 | 16 | 8 |
-
-Na versão 1 nenhuma resposta do teste vazou, e as notas de artigo no teste são as mesmas com o corte em um quarto. A base mais completa da versão 2 tem mais pareceres que transcrevem o manual, e lá 8 respostas do teste vazaram. Uma resposta reescrita com outras palavras não é pega. Cada relatório grava o hash das respostas avaliadas, a versão da regra de marcação e o hash dos vereditos.
-
-Referências: [Lewis et al.](https://arxiv.org/abs/2008.02637), sobre a sobreposição entre perguntas e dados de treino, e [Kapoor e Narayanan](https://arxiv.org/abs/2207.07048), sobre vazamento em pesquisa com aprendizado de máquina.
-
-## Decisões
-
-**Eu usaria a versão atual, e não a deixaria responder sozinha a um contribuinte.** Ela cita melhor que a linha de base em perguntas nas quais não foi ajustada. Com F1 de artigo de 0,40, uma pessoa ainda precisa conferir a fonte.
-
-### O que cada versão entrega e o que custa
-
-| | Sem busca | Linha de base | Atual |
-|---|---|---|---|
-| F1 de artigo, teste | 0,25 | 0,34 | **0,40** |
-| Tempo de busca por pergunta | nenhum | 0,7 s | 2,3 s |
-| Modelos locais | nenhum | embeddings | embeddings e um reranker de 2,3 GB |
-| O que manter | um prompt | um índice | um índice, a busca por palavras-chave e o reranker |
-
-Estas são escolhas da versão 1. Os tempos de busca são medianas de 20 perguntas do desenvolvimento, sem cache, num notebook Apple Silicon. A resposta em si custa cerca de US$ 0,0004 por pergunta.
-
-| Cenário | Escolha | Motivo |
-|---|---|---|
-| Uma pessoa lê a resposta e confere a fonte | **Atual** | cita melhor, e 2 s são aceitáveis |
-| Uma busca que precisa responder em menos de um segundo | **Linha de base** | só o reranker já passa disso |
-
-Reordenar 20 candidatos em vez de 50 foi uma escolha feita depois de olhar o desenvolvimento. Nos 5 e 10 primeiros trechos não há diferença clara. Nos 20 primeiros, 50 candidatos se saem melhor.
-
-### O que cada escolha custa
-
-| Decisão | Por quê | Do que abro mão |
-|---|---|---|
-| As notas oficiais vêm só de regras | O mesmo arquivo sempre gera o mesmo relatório, sem custo | Regras não sabem se uma resposta em texto livre está completa |
-| Separar por pergunta, não por grupo ligado | As perguntas ligadas formam um grupo de 226, maior que o teste inteiro | Algumas perguntas do teste têm uma ligada no desenvolvimento, então o relatório dá a nota dos dois grupos separadamente |
-| Notas de lei contam leis distintas | Numa simulação, cortar as leis em mais trechos mudava o recall do mesmo ranking | Notas de lei e de artigo não se comparam no mesmo k |
-| Data de norma não conta como valor da resposta | "Lei 9.250, de 1995" era lido como algo que a resposta precisava conter | É um padrão de texto, e uma forma nunca vista pode escapar |
-| Teste usado duas vezes | Uma para a linha de base, outra para o sistema atual | Demoro mais a saber o número que importa |
-
-### Metas
-
-Escritas para o desenvolvimento (501 perguntas) antes da linha de base, para eu não poder mudar depois. Uma das quatro foi atingida: a posição da primeira lei certa (MRR).
-
-| Métrica | Meta | Linha de base | Atual |
-|---|---|---|---|
-| Recall@5 por documento | 0,80 | 0,59 | 0,64 |
-| Recall@20 por documento | 0,90 | 0,78 | 0,81 |
-| Recall@5 por artigo | 0,70 | 0,37 | 0,41 |
-| MRR por documento | 0,70 | 0,65 | **0,71** |
-
-## Limites e próximos passos
-
-**Limites do sistema e da avaliação**
-
-- Na versão 1, a cópia de algumas normas na base está incompleta. O Código Civil é só o cabeçalho, a Constituição para no art. 24, e algumas entradas são o menu de um site ou um índice no lugar da norma. No desenvolvimento, 79 dos 90 pares de lei e artigo citados que nenhum trecho carrega vêm disso, então nenhuma busca os alcança. A versão 1 mantém o corpus como foi publicado, e a versão 2 usa o reconstruído.
-- Regras não dizem se uma resposta em texto livre está completa ou correta. Uma exceção omitida, sem número, passa despercebida.
-- Algumas perguntas citam mais de 5 leis, então um sistema perfeito chega a 0,964 de recall@5 por documento no desenvolvimento.
-- Datas de norma são ignoradas por padrão de texto. Uma forma não vista nos dados pode ser lida como valor, e alguns documentos numerados podem perder uma data verdadeira.
-- Achar os valores de referência não pune um número errado a mais. Leia essa nota junto com quantos dos números informados estão certos.
-- Depois que a linha de base rodou no teste, corrigi o número de artigo anotado em um trecho.
-- A busca cobre só os documentos que a base cita, o que é mais fácil que procurar em toda a legislação tributária.
-- O modelo é chamado pelo nome, não por uma versão fixa.
-- A precisão da busca conta só o que voltou, então devolver poucos resultados não é punido.
-- Um sistema que não diz quais artigos os seus trechos contêm tira zero em artigo.
-- Referências a leis sem o ano podem ser ambíguas e ficam sem resolver.
-
-**Próximos passos**
-
-| Ideia | Por que aqui | Fonte |
-|---|---|---|
-| Achar o trecho pequeno e entregar o artigo inteiro ao modelo | Cortar por artigo melhorou a busca com mais clareza que as respostas | [Prior et al.](https://arxiv.org/abs/2605.19806), [Contextual Retrieval](https://www.anthropic.com/engineering/contextual-retrieval) |
-| Filtrar regulamentos revogados antes de ordenar | Um gêmeo revogado do regulamento principal ocupa lugar no ranking | Medido no desenvolvimento, ainda não testado |
-| Buscar com uma resposta hipotética (HyDE) | As pessoas perguntam com palavras do dia a dia, a lei responde com as dela | [Gao et al.](https://arxiv.org/abs/2212.10496) |
-| Avaliar as respostas fato por fato | Regras não sabem se uma resposta está completa | |
-
-Ficam de fora por enquanto: busca por agente ([muda a arquitetura](https://recsys.substack.com/p/information-retrieval-in-2026-the) e encarece cada pergunta), treinar encoders ([Erbacher et al.](https://arxiv.org/abs/2612.31336)) e modelos de decisão pagos para reranking ([Liu et al.](https://arxiv.org/abs/2612.33328)).
 
 ## Dados e licença
 

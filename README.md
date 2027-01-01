@@ -15,26 +15,110 @@
 
 Built by [Giulia Falcão](https://giufalcao.vercel.app), Senior ML Engineer.
 
+## What I did, in short
+
+- **Wrote the evaluation first.** Scores come from rules, so the same answers always give the same report.
+- **Found that the public corpus was incomplete**, moved to a rebuilt one and measured again from zero.
+- **Detected leaked answers.** Some rulings in the corpus quote the manual the questions come from. Those answers are out of the main score.
+- **Located the limit before optimizing.** With the cited articles handed to the model, article citation F1 went from 0.37 to 0.58, so search was worth the work.
+- **Rejected my own hypotheses** when the numbers didn't hold, and did not claim a gain the test couldn't show.
+- **Kept cost and reproduction under control:** US$ 1.89 of API spend for the whole project, pinned data, and Docker images for the tests and the real system.
+
 ## Contents
 
 1. [The problem](#the-problem)
-2. [Results](#results)
-3. [From baseline to current](#from-baseline-to-current)
-4. [Exploratory corpus analysis](#exploratory-corpus-analysis)
-5. [Architecture](#architecture)
-6. [How to run](#how-to-run)
-7. [Evaluation](#evaluation)
-8. [Decisions](#decisions)
-9. [Limits and next steps](#limits-and-next-steps)
+2. [System design](#system-design)
+3. [Evaluation](#evaluation)
+4. [Results](#results)
+5. [From baseline to current](#from-baseline-to-current)
+6. [Exploratory corpus analysis](#exploratory-corpus-analysis)
+7. [Decisions](#decisions)
+8. [Limits and next steps](#limits-and-next-steps)
+9. [How to run](#how-to-run)
 10. [Data and license](#data-and-license)
 
 ## The problem
 
 Given a taxpayer's question in everyday Portuguese, answer it and cite the law and the article behind the answer. A fluent answer isn't enough. It has to reach the right law, the right article and the right number. Get it wrong and the person deducts what they can't, or leaves money behind.
 
-The dataset has 715 real questions, each with a reference answer and its legal sources, and 461 legal texts. I split the questions into 501 for development and 214 for test.
+The dataset has 715 real questions, each with a reference answer and its legal sources, and 461 legal texts (453 in the rebuilt corpus of version 2). I split the questions into 501 for development and 214 for test.
 
 Main metric: **article citation F1**, which balances citing every article that is needed against citing only what is needed. 1.0 is perfect. Scores come from rules, not from a model.
+
+## System design
+
+![Corpus, passages, hybrid search, reranking, answer, and how the answer is measured](assets/architecture.svg)
+
+The constraints: one person, a laptop, a US$ 5 API budget, legal texts in Portuguese, and answers that have to point to an article.
+
+There are two paths. **Indexing** runs once: download at a pinned revision, cut the documents, embed, save. **Answering** runs per question: search, rerank, fill a context of 2,478 tokens, call the model, parse the citations.
+
+| Component | What I use | Why | What I didn't take, and why |
+|---|---|---|---|
+| Passages | one article each, with the law written on it | the answer has to cite an article | paragraphs and items as passages: same score, almost three times more of them |
+| Embeddings | `BAAI/bge-m3`, local | multilingual, no cost per call, pinned revision | a hosted embedding: a bill for every experiment |
+| Keyword search | BM25, fused by reciprocal rank | law numbers and legal terms are exact words | hybrid search without reranking: did not pass its rule |
+| Vector store | a NumPy array, exact search | 20,816 passages take 85 MB | a vector database: nothing here needs one yet |
+| Reranker | `BAAI/bge-reranker-v2-m3`, local | the right text was among the candidates, badly ordered | 50 candidates: slower, and no clear gain in what the model reads |
+| Generator | `gpt-6-luna`, structured output | about US$ 0.0004 an answer | a larger model: not tested |
+| Safety rails | spending cap, answer cache, test split behind a flag | a retry costs nothing twice, and the test isn't opened by accident | |
+
+Indexing takes about 21 minutes on an Apple Silicon laptop. In version 1, search took 2.3 s per question and generation about 1.4 s.
+
+**What this design doesn't have, and production would need:** a service in front of it, monitoring of what people ask, a way to update the corpus when a law changes, a check that refuses when the sources don't support an answer, and a person reviewing. I didn't build or measure any of it.
+
+<details>
+<summary>Modules</summary>
+
+| Module in `src/br_tax_rag/` | Responsibility |
+|---|---|
+| `download.py`, `data.py`, `split.py` | fetch the dataset at a pinned revision, load it, split the questions |
+| `chunking.py`, `articles.py` | passages and the articles each one holds |
+| `embed.py`, `index.py`, `bm25.py`, `rerank.py`, `retrieve.py` | search |
+| `generate.py`, `llm.py` | the answer, its cache and the spending cap |
+| `metrics/`, `normalize.py`, `report.py`, `compare.py` | scores, and paired comparison of two runs |
+| `errors.py`, `reading.py` | error taxonomy and error reading |
+| `cli.py`, `predictions.py` | command line and the predictions contract |
+
+</details>
+
+## Evaluation
+
+Any system writes one JSON line per question. The evaluation reads that file and the references. It calls no model, so the same file always gives the same report.
+
+| Question | Metric |
+|---|---|
+| Did search find the right law and article? | recall, hit, precision and nDCG at 5, 10 and 20, and MRR |
+| Did the answer cite it? | precision, recall and F1 |
+| Are the amounts, percentages, dates and deadlines right? | share of reference values present |
+| Where did a wrong answer go wrong? | first failing stage: retrieval, generation or citation |
+
+<details>
+<summary>How the scores are computed</summary>
+
+The cut at 5, 10 or 20 counts distinct laws for law scores and retrieved passages for article scores, so the two are not comparable at the same k. A short result list can lower the law scores, and the report shows how many distinct laws came back. For nDCG, a passage takes one position for each reference law or article it brings for the first time, and 1.0 means all of them came first. The report also shows the mean number of articles per passage: check it before comparing systems that cut the laws differently.
+
+</details>
+
+### Leakage
+
+The questions come from the tax authority's manual of questions and answers. The manual is not indexed, but some rulings quote it, and the manual itself copies laws. So the answer can be sitting in the corpus. Every reference answer is labelled by how much of it is copied:
+
+1. **Detect.** Runs of 13 words equal to the corpus, the threshold of the [GPT-3 contamination analysis](https://arxiv.org/abs/2005.14165). An answer counts as copied when at least half of it is covered.
+2. **Classify.** Copying a law or a legal act is what search should find. Copying the manual through a ruling is leakage.
+3. **Read what the rules can't settle.** The verdicts are in [configs/leak_review_v2.json](configs/leak_review_v2.json). A model (Claude) read them from excerpts, not a person. They were read on the v2.0 corpus and checked against this one.
+4. **Report both.** The main score leaves out leaked and unread copies. The full score stays next to it.
+
+| Split | Clean | Copies a law | Copies a source act | Leaked |
+|---|---|---|---|---|
+| Development, 501 | 435 | 39 | 25 | 2 |
+| Test, 214 | 189 | 15 | 10 | 0 |
+| Version 2, development, 501 | 397 | 41 | 45 | 18 |
+| Version 2, test, 214 | 174 | 16 | 16 | 8 |
+
+In version 1 no test answer leaked, and the article scores on test are the same with the threshold at a quarter. The fuller corpus of version 2 holds more rulings that quote the manual, so 8 test answers leaked there. An answer reworded with other words is not caught. Each report records the hash of the predictions it scored, the labelling version and the hash of the verdicts.
+
+Background: [Lewis et al.](https://arxiv.org/abs/2008.02637) on overlap between questions and training data, and [Kapoor and Narayanan](https://arxiv.org/abs/2207.07048) on leakage in machine learning research.
 
 ## Results
 
@@ -113,21 +197,84 @@ Development questions without copied answers, each rule written before measuring
 
 On the test split the accepted cut did not give clearly better answers. Still open: retrieving a small passage and handing the model the whole article, filtering revoked regulations, and measuring how many words questions and legal text share.
 
-## Architecture
+## Decisions
 
-![Corpus, passages, hybrid search, reranking, answer, and how the answer is measured](assets/architecture.svg)
+**For version 2, I would run one article per passage.** It found more of the cited articles in development, and nothing on test says it answers worse. I don't claim it answers better.
 
-| Module in `src/br_tax_rag/` | Responsibility |
-|---|---|
-| `download.py`, `data.py`, `split.py` | fetch the dataset at a pinned revision, load it, split the questions |
-| `chunking.py`, `articles.py` | passages and the articles each one holds |
-| `embed.py`, `index.py`, `bm25.py`, `rerank.py`, `retrieve.py` | search |
-| `generate.py`, `llm.py` | the answer, its cache and the spending cap |
-| `metrics/`, `normalize.py`, `report.py`, `compare.py` | scores, and paired comparison of two runs |
-| `errors.py`, `reading.py` | error taxonomy and error reading |
-| `cli.py`, `predictions.py` | command line and the predictions contract |
+**In version 1 I would use the current system, and I would not let it answer a taxpayer alone.** It cites better than the baseline on questions it was not tuned on. At 0.40 article F1, a person still has to check the source.
 
-Models: `BAAI/bge-m3` for embeddings, `BAAI/bge-reranker-v2-m3` for reranking, both local, and `gpt-6-luna` for the answer.
+### What each version delivers and what it costs
+
+| | No search | Baseline | Current |
+|---|---|---|---|
+| Article F1, test | 0.25 | 0.34 | **0.40** |
+| Search time per question | none | 0.7 s | 2.3 s |
+| Local models | none | embeddings | embeddings and a 2.3 GB reranker |
+| What to maintain | a prompt | an index | an index, keyword search and the reranker |
+
+These are version 1 choices. Search times are medians of 20 development questions, uncached, on an Apple Silicon laptop. The answer itself costs about US$ 0.0004 per question.
+
+| Scenario | Choice | Reason |
+|---|---|---|
+| A person reads the answer and checks the source | **Current** | better citations, and 2 s are acceptable |
+| A search that must answer in under a second | **Baseline** | the reranker alone takes longer than that |
+
+Reranking 20 candidates instead of 50 was chosen after looking at development results. In the first 5 and 10 passages there is no clear difference. At 20 passages, 50 candidates do better.
+
+### Trade-offs
+
+| Decision | Why | What I give up |
+|---|---|---|
+| Official scores come only from rules | The same file always gives the same report, at no cost | Rules can't tell if a free-text answer is complete |
+| Split by question, not by linked group | Linked questions form one group of 226, larger than the whole test set | Some test questions have a linked one in development, so the report scores the two groups separately |
+| Law scores count distinct laws | In a simulation, cutting laws into more passages changed the recall of the same ranking | Law and article scores aren't comparable at the same k |
+| Norm dates don't count as answer values | "Lei 9.250, de 1995" was read as something the answer had to contain | It is a text pattern, and an unseen form can slip through |
+| Test split used sparingly | In version 1, once for the baseline and once for the final system. In version 2, one run with both | Slower feedback on the number that counts |
+
+### Targets
+
+Written for the development split (501 questions) before the baseline, so I can't move them later. One of four is met: how high the first right law ranks (MRR).
+
+| Metric | Target | Baseline | Current |
+|---|---|---|---|
+| Document recall@5 | 0.80 | 0.59 | 0.64 |
+| Document recall@20 | 0.90 | 0.78 | 0.81 |
+| Article recall@5 | 0.70 | 0.37 | 0.41 |
+| Document MRR | 0.70 | 0.65 | **0.71** |
+
+## Limits and next steps
+
+**Limits of the system and of the evaluation**
+
+- The test split has 214 questions. The intervals are about 0.04 wide on each side, so a smaller real gain can't be seen.
+- In version 2 the two systems rerank 20 and 30 candidates, because one-article passages need more to fill the context. In development, 30 candidates did not help the fixed windows.
+
+- In version 1, the dataset's copy of some norms is incomplete. The Civil Code is only its header, the Constitution stops at article 24, and a few entries are a website menu or an index instead of the norm. In development, 79 of the 90 cited law and article pairs that no passage carries come from this, so no search can reach them. Version 1 keeps the corpus as published, and version 2 uses the rebuilt one.
+- Rules don't tell whether a free-text answer is complete or correct. An omitted exception with no number in it goes unnoticed.
+- Some questions cite more than 5 laws, so a perfect system reaches 0.964 in document recall@5 on the development split.
+- Norm dates are skipped by pattern. A form not seen in the data can be read as a value, and some numbered documents can lose a real date.
+- Finding the reference values doesn't punish a wrong extra number. Read that score next to how many of the stated numbers are right.
+- After the baseline ran on the test split, I fixed the article number recorded for one passage.
+- The search covers only the documents the dataset cites, which is easier than searching all tax law.
+- The model is called by name, not by a pinned version.
+- Search precision counts only what came back, so returning few results isn't punished.
+- A system that doesn't say which articles its passages hold scores zero on articles.
+- Law references without the year can be ambiguous and stay unresolved.
+
+**Future work**
+
+| Idea | Why here | Source |
+|---|---|---|
+| Find the small passage and give the model the whole article | Cutting by article improved search more clearly than answers | [Prior et al.](https://arxiv.org/abs/2605.19806) |
+| Filter revoked regulations before ranking | A revoked twin of the main regulation takes places in the ranking | Measured in development, not yet tested |
+| Search with a hypothetical answer (HyDE) | People ask in everyday words, the law answers in its own | [Gao et al.](https://arxiv.org/abs/2212.10496) |
+| Describe each passage with a model before indexing it | My one-line header did not help. A written context might | [Contextual Retrieval](https://www.anthropic.com/engineering/contextual-retrieval) |
+| A larger test set | Gains under 0.04 are invisible today | |
+| Serve it: API, monitoring and corpus updates | Nothing here runs for a user yet | |
+| Apply the same method to case law, then to multi-turn questions | To see if it holds outside income tax | [JurisTCU](https://arxiv.org/abs/2503.08379), [MTRAG](https://github.com/IBM/mt-rag-benchmark) |
+| Score answers fact by fact | Rules can't tell if an answer is complete | |
+
+Left out for now: agentic search ([it changes the architecture](https://recsys.substack.com/p/information-retrieval-in-2026-the) and adds cost to every question), training encoders ([Erbacher et al.](https://arxiv.org/abs/2612.31336)) and hosted decision models for reranking ([Liu et al.](https://arxiv.org/abs/2612.33328)).
 
 ## How to run
 
@@ -177,114 +324,6 @@ One JSON object per line, shown here on several lines:
 `retrieved` is in rank order.
 
 </details>
-
-## Evaluation
-
-Any system writes one JSON line per question. The evaluation reads that file and the references. It calls no model, so the same file always gives the same report.
-
-| Question | Metric |
-|---|---|
-| Did search find the right law and article? | recall, hit, precision and nDCG at 5, 10 and 20, and MRR |
-| Did the answer cite it? | precision, recall and F1 |
-| Are the amounts, percentages, dates and deadlines right? | share of reference values present |
-| Where did a wrong answer go wrong? | first failing stage: retrieval, generation or citation |
-
-<details>
-<summary>How the scores are computed</summary>
-
-The cut at 5, 10 or 20 counts distinct laws for law scores and retrieved passages for article scores, so the two are not comparable at the same k. A short result list can lower the law scores, and the report shows how many distinct laws came back. For nDCG, a passage takes one position for each reference law or article it brings for the first time, and 1.0 means all of them came first. The report also shows the mean number of articles per passage: check it before comparing systems that cut the laws differently.
-
-</details>
-
-### Leakage
-
-The questions come from the tax authority's manual of questions and answers. The manual is not indexed, but some rulings quote it, and the manual itself copies laws. So the answer can be sitting in the corpus. Every reference answer is labelled by how much of it is copied:
-
-1. **Detect.** Runs of 13 words equal to the corpus, the threshold of the [GPT-3 contamination analysis](https://arxiv.org/abs/2005.14165). An answer counts as copied when at least half of it is covered.
-2. **Classify.** Copying a law or a legal act is what search should find. Copying the manual through a ruling is leakage.
-3. **Read what the rules can't settle.** The verdicts are in [configs/leak_review_v2.json](configs/leak_review_v2.json). A model (Claude) read them from excerpts, not a person. They were read on the v2.0 corpus and checked against this one.
-4. **Report both.** The main score leaves out leaked and unread copies. The full score stays next to it.
-
-| Split | Clean | Copies a law | Copies a source act | Leaked |
-|---|---|---|---|---|
-| Development, 501 | 435 | 39 | 25 | 2 |
-| Test, 214 | 189 | 15 | 10 | 0 |
-| Version 2, development, 501 | 397 | 41 | 45 | 18 |
-| Version 2, test, 214 | 174 | 16 | 16 | 8 |
-
-In version 1 no test answer leaked, and the article scores on test are the same with the threshold at a quarter. The fuller corpus of version 2 holds more rulings that quote the manual, so 8 test answers leaked there. An answer reworded with other words is not caught. Each report records the hash of the predictions it scored, the labelling version and the hash of the verdicts.
-
-Background: [Lewis et al.](https://arxiv.org/abs/2008.02637) on overlap between questions and training data, and [Kapoor and Narayanan](https://arxiv.org/abs/2207.07048) on leakage in machine learning research.
-
-## Decisions
-
-**I would use the current version, and I would not let it answer a taxpayer alone.** It cites better than the baseline on questions it was not tuned on. At 0.40 article F1, a person still has to check the source.
-
-### What each version delivers and what it costs
-
-| | No search | Baseline | Current |
-|---|---|---|---|
-| Article F1, test | 0.25 | 0.34 | **0.40** |
-| Search time per question | none | 0.7 s | 2.3 s |
-| Local models | none | embeddings | embeddings and a 2.3 GB reranker |
-| What to maintain | a prompt | an index | an index, keyword search and the reranker |
-
-These are version 1 choices. Search times are medians of 20 development questions, uncached, on an Apple Silicon laptop. The answer itself costs about US$ 0.0004 per question.
-
-| Scenario | Choice | Reason |
-|---|---|---|
-| A person reads the answer and checks the source | **Current** | better citations, and 2 s are acceptable |
-| A search that must answer in under a second | **Baseline** | the reranker alone takes longer than that |
-
-Reranking 20 candidates instead of 50 was chosen after looking at development results. In the first 5 and 10 passages there is no clear difference. At 20 passages, 50 candidates do better.
-
-### Trade-offs
-
-| Decision | Why | What I give up |
-|---|---|---|
-| Official scores come only from rules | The same file always gives the same report, at no cost | Rules can't tell if a free-text answer is complete |
-| Split by question, not by linked group | Linked questions form one group of 226, larger than the whole test set | Some test questions have a linked one in development, so the report scores the two groups separately |
-| Law scores count distinct laws | In a simulation, cutting laws into more passages changed the recall of the same ranking | Law and article scores aren't comparable at the same k |
-| Norm dates don't count as answer values | "Lei 9.250, de 1995" was read as something the answer had to contain | It is a text pattern, and an unseen form can slip through |
-| Test split used twice | Once for the baseline, once for the current system | Slower feedback on the number that counts |
-
-### Targets
-
-Written for the development split (501 questions) before the baseline, so I can't move them later. One of four is met: how high the first right law ranks (MRR).
-
-| Metric | Target | Baseline | Current |
-|---|---|---|---|
-| Document recall@5 | 0.80 | 0.59 | 0.64 |
-| Document recall@20 | 0.90 | 0.78 | 0.81 |
-| Article recall@5 | 0.70 | 0.37 | 0.41 |
-| Document MRR | 0.70 | 0.65 | **0.71** |
-
-## Limits and next steps
-
-**Limits of the system and of the evaluation**
-
-- In version 1, the dataset's copy of some norms is incomplete. The Civil Code is only its header, the Constitution stops at article 24, and a few entries are a website menu or an index instead of the norm. In development, 79 of the 90 cited law and article pairs that no passage carries come from this, so no search can reach them. Version 1 keeps the corpus as published, and version 2 uses the rebuilt one.
-- Rules don't tell whether a free-text answer is complete or correct. An omitted exception with no number in it goes unnoticed.
-- Some questions cite more than 5 laws, so a perfect system reaches 0.964 in document recall@5 on the development split.
-- Norm dates are skipped by pattern. A form not seen in the data can be read as a value, and some numbered documents can lose a real date.
-- Finding the reference values doesn't punish a wrong extra number. Read that score next to how many of the stated numbers are right.
-- After the baseline ran on the test split, I fixed the article number recorded for one passage.
-- The search covers only the documents the dataset cites, which is easier than searching all tax law.
-- The model is called by name, not by a pinned version.
-- Search precision counts only what came back, so returning few results isn't punished.
-- A system that doesn't say which articles its passages hold scores zero on articles.
-- Law references without the year can be ambiguous and stay unresolved.
-
-**Next**
-
-| Idea | Why here | Source |
-|---|---|---|
-| Find the small passage and give the model the whole article | Cutting by article improved search more clearly than answers | [Prior et al.](https://arxiv.org/abs/2605.19806), [Contextual Retrieval](https://www.anthropic.com/engineering/contextual-retrieval) |
-| Filter revoked regulations before ranking | A revoked twin of the main regulation takes places in the ranking | Measured in development, not yet tested |
-| Search with a hypothetical answer (HyDE) | People ask in everyday words, the law answers in its own | [Gao et al.](https://arxiv.org/abs/2212.10496) |
-| Score answers fact by fact | Rules can't tell if an answer is complete | |
-
-Left out for now: agentic search ([it changes the architecture](https://recsys.substack.com/p/information-retrieval-in-2026-the) and adds cost to every question), training encoders ([Erbacher et al.](https://arxiv.org/abs/2612.31336)) and hosted decision models for reranking ([Liu et al.](https://arxiv.org/abs/2612.33328)).
 
 ## Data and license
 
