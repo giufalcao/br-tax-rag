@@ -148,6 +148,7 @@ One JSON object per line, shown here on several lines:
 
 ## Limits
 
+- The dataset's copy of some norms is incomplete. The Civil Code is only its header, the Constitution stops at article 24, and a few entries are a website menu or an index instead of the norm. In development, 79 of the 90 cited law and article pairs that no passage carries come from this, so no search can reach them. I keep the corpus as published.
 - Rules don't tell whether a free-text answer is complete or correct. An omitted exception with no number in it goes unnoticed.
 - Some questions have more than 5 gold laws, so a perfect system reaches 0.964 in document recall@5 on the development split.
 - Norm dates are skipped by pattern. A form not seen in the data can be read as a value, and some numbered documents can lose a real date.
