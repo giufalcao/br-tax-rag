@@ -1,3 +1,10 @@
+<a href="https://giufalcao.vercel.app">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.png">
+  <img src="assets/banner-light.png" alt="Giulia Falcão, Senior Machine Learning Engineer" width="100%">
+</picture>
+</a>
+
 # br-tax-rag
 
 **From a simple baseline to a measured system:** a RAG system that answers Brazilian personal income tax questions and cites the law, built on [BR-TaxQA-R](https://huggingface.co/datasets/unicamp-dl/BR-TaxQA-R), by Unicamp.
