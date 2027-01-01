@@ -57,3 +57,20 @@ def test_an_answer_whole_inside_a_chunk_is_reported_however_it_is_spaced() -> No
     chunks = [Chunk(doc_id="Lei nº 1", text="Diz a lei:  o limite é\nde R$ 10. Fim.", articles=[])]
     answers = {"001": "O limite é de R$ 10.", "002": "O limite é de R$ 11.", "003": "  "}
     assert leaks(answers, chunks) == [("001", "Lei nº 1")]
+
+
+def test_articles_that_fit_share_a_chunk_and_none_is_cut() -> None:
+    articles = [f"Art. {n}º " + "x " * 300 for n in range(1, 7)]  # about 600 characters each
+    chunks = build_chunks({"Lei nº 1": "".join(articles)}, by_article=True)
+
+    assert "".join(c.text for c in chunks) == "".join(articles)
+    assert [c.articles for c in chunks] == [["1", "2", "3"], ["4", "5", "6"]]
+
+
+def test_an_article_longer_than_the_limit_is_cut_alone_and_keeps_its_label() -> None:
+    text = "Ementa. Art. 1º curto. Art. 2º " + "y " * 2000 + "Art. 3º fim."
+    chunks = build_chunks({"Lei nº 1": text}, by_article=True)
+
+    assert all(len(c.text) <= SIZE for c in chunks)
+    assert chunks[0].articles == ["1"] and chunks[-1].articles == ["3"]
+    assert [c.articles for c in chunks[1:-1]] == [["2"]] * (len(chunks) - 2)

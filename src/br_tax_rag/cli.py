@@ -10,6 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from br_tax_rag.chunking import build_chunks, leaks
+from br_tax_rag.compare import compare
 from br_tax_rag.data import DataFormatError, Dataset, Question, load_dataset, load_split
 from br_tax_rag.download import HashMismatch, download
 from br_tax_rag.embed import BgeM3, MissingExtra, load_embedder
@@ -99,6 +100,10 @@ def main(argv: list[str] | None = None) -> None:
 def _parse(argv: list[str] | None) -> tuple[argparse.Namespace, argparse.ArgumentParser]:
     parser = argparse.ArgumentParser(prog="br-tax-rag")
     commands = parser.add_subparsers(dest="command", required=True)
+    comparing = commands.add_parser("compare", help="two reports, question by question")
+    comparing.add_argument("before", type=Path)
+    comparing.add_argument("after", type=Path)
+    comparing.add_argument("--verbose", action="store_true", help="show the traceback")
     for name in (
         "download",
         "split",
@@ -122,6 +127,7 @@ def _parse(argv: list[str] | None) -> tuple[argparse.Namespace, argparse.Argumen
             command.add_argument("--index", type=Path, default=Path("data/index"))
         if name == "index":
             command.add_argument("--embedder", choices=EMBEDDERS, default="bge-m3")
+            command.add_argument("--chunking", choices=("fixed", "article"), default="fixed")
         if name == "retrieve":
             command.add_argument("--out", type=Path, help="default: data/predictions-SPLIT.jsonl")
         if name in ("evaluate", "read-errors", "compare-readers"):
@@ -156,6 +162,16 @@ def _parse(argv: list[str] | None) -> tuple[argparse.Namespace, argparse.Argumen
 
 
 def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    if args.command == "compare":
+        reports = [json.loads(p.read_text(encoding="utf-8")) for p in (args.before, args.after)]
+        print("| metric | before | after | change, 95% interval | better | worse | n |")
+        print("|---" * 7 + "|")
+        for name, d in compare(*reports).items():
+            print(
+                f"| {name} | {d.before:.4f} | {d.after:.4f} | {d.low:+.4f} to {d.high:+.4f} "
+                f"| {d.better} | {d.worse} | {d.n} |"
+            )
+        return
     if args.command == "download":
         print(download(Path("configs/data.json"), args.data, args.include_optional))
         return
@@ -269,7 +285,7 @@ def _compare_readers(args: argparse.Namespace, dataset: Dataset, ids: list[str])
 def _index(args: argparse.Namespace) -> None:
     started = time.perf_counter()
     dataset = load_dataset(args.data)
-    chunks = build_chunks(dataset.documents)
+    chunks = build_chunks(dataset.documents, by_article=args.chunking == "article")
     leaked = leaks({q.id: q.answer for q in dataset.questions}, chunks)
     if leaked:
         logger.warning(

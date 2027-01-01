@@ -37,7 +37,25 @@ def split_text(text: str) -> list[tuple[int, int]]:
     return [*spans, (start, len(text))]
 
 
-def build_chunks(documents: dict[str, str]) -> list[Chunk]:
+def split_by_article(text: str, starts: list[int]) -> list[tuple[int, int]]:
+    """Cut at the articles: whole ones share a chunk while they fit; a longer one is cut alone."""
+    edges = sorted({0, *starts, len(text)})
+    spans: list[tuple[int, int]] = []
+    open_at: int | None = None  # where the chunk being filled starts
+    for start, end in zip(edges, edges[1:], strict=False):
+        if open_at is not None and end - open_at > SIZE:
+            spans.append((open_at, start))
+            open_at = None
+        if end - start > SIZE:
+            spans += [(start + a, start + b) for a, b in split_text(text[start:end])]
+        elif open_at is None:
+            open_at = start
+    if open_at is not None:
+        spans.append((open_at, len(text)))
+    return [(a, b) for a, b in spans if text[a:b].strip()]
+
+
+def build_chunks(documents: dict[str, str], by_article: bool = False) -> list[Chunk]:
     chunks = []
     for doc_id, text in sorted(documents.items()):
         if _ANSWER_SOURCE.search(doc_id):
@@ -45,7 +63,11 @@ def build_chunks(documents: dict[str, str]) -> list[Chunk]:
         headings = find_headings(text)
         chunks += [
             Chunk(doc_id=doc_id, text=text[start:end], articles=label(headings, start, end))
-            for start, end in split_text(text)
+            for start, end in (
+                split_by_article(text, [position for position, _ in headings])
+                if by_article
+                else split_text(text)
+            )
         ]
     return chunks
 
