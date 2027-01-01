@@ -36,6 +36,13 @@ Added while the run was going, before any result. It does not change the decisio
 - Latency: search time per question, without cached scores, on the same machine for each arm.
 - Cost: API cost per question, and what has to be downloaded and run.
 
+## Extra look at depth
+
+Added while the run was going, before any result. Exploratory: it does not change the decision rule.
+
+- Rerank only the first 20 candidates instead of 50, from the cached scores.
+- Report article recall@5 and the time each depth would take.
+
 ## Result
 
 Pending.
