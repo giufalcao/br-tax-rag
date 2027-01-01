@@ -24,4 +24,16 @@ Development split, article citation F1, question by question, control minus syst
 
 ## Result
 
-Pending.
+**Search is still the main limit.** Development split, 501 questions.
+
+| Metric | System | With the cited articles | Change, 95% interval |
+|---|---|---|---|
+| Article citation F1 | 0.371 | 0.579 | +0.177 to +0.240 |
+| Law citation F1 | 0.507 | 0.626 | +0.093 to +0.145 |
+| Gold values in the answer | 0.344 | 0.371 | -0.010 to +0.065 |
+
+The change in article F1 is 0.21, above the 0.15 line set before the run.
+
+Two things it also shows. With the cited articles in front of it, the model still reaches only 0.58, so the model and the reference answers limit the result too. The share of gold values barely moves, so better search is not what fixes the values.
+
+The control reads 1,106 of 1,297 cited article pairs. 13 questions have no passage for any of their cited articles. It cost US$ 0.20.

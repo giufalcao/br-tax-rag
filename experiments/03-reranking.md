@@ -74,3 +74,15 @@ No API cost. It needs a 2.3 GB model run locally.
 Arms A and B reordered 50 candidates; the code now reorders 20.
 
 Hybrid with 20 candidates: article recall@5 0.411 (+0.009 to +0.072 against the baseline), document recall@5 0.637, document MRR 0.711. Against 50 candidates there is no clear difference in article recall@5 or recall@10, which covers what the model reads. Deeper in the list 20 is worse: article recall@20 drops from 0.631 to 0.590 (-0.064 to -0.019). It takes 2.5 times less reranking time. This was not part of the decision rule, so it is a choice made after looking at development results.
+
+### Answers with the new search
+
+Measured after the search decision, on the 501 development questions, against the baseline answers. This run uses 20 candidates and one corrected article label.
+
+| Metric | Baseline | New search | Change, 95% interval |
+|---|---|---|---|
+| Article citation F1 | 0.342 | 0.371 | +0.001 to +0.057 |
+| Law citation F1 | 0.449 | 0.507 | +0.031 to +0.086 |
+| Gold values in the answer | 0.292 | 0.344 | -0.001 to +0.105 |
+
+Citations improve, by article only just. No clear change in values. The answers cost US$ 0.19.
