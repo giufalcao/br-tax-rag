@@ -1,8 +1,23 @@
 # br-tax-rag
 
-Answers about Brazilian personal income tax, taken from the law and cited. I built the evaluation first. The system comes next.
+Answers about Brazilian personal income tax, taken from the law and cited. I built the evaluation first, then the simplest system it could measure.
 
-**Status:** evaluation done, baseline in progress, **no results yet**. Nothing here is tax advice.
+**Status:** baseline measured on the test split. Improvements come next. Nothing here is tax advice.
+
+## Baseline
+
+214 test questions, same model and same instructions, with and without search. Scores come from rules, not from a model.
+
+| Score | No search | With search |
+|---|---|---|
+| Cited the right law (F1) | 0.34 | **0.45** |
+| Cited the right article (F1) | 0.25 | **0.34** |
+| Gold amounts, rates and dates in the answer | **38%** | 29% |
+| Answers saying the information is not enough | 5 | 54 |
+
+Search makes the system cite better and admit far more often that it can't answer. It also states fewer of the required numbers. When it does state one, it is in the reference answer about as often as without search (33 of 46 against 53 of 73, on 58 questions).
+
+Retrieval is the weak part: the right article is in the first 5 passages only 37% of the time, by recall. That is where I start.
 
 ## Context
 
@@ -17,7 +32,7 @@ So the first question I had to answer was how I would know a change made the sys
 ## Approach
 
 1. Deterministic evaluation before any system. Done.
-2. A simple baseline: fixed-size passages, local embeddings, one model answering with citations. In progress.
+2. A simple baseline: fixed-size passages, local embeddings (`BAAI/bge-m3`), `gpt-6-luna` answering with citations. Done.
 3. Classify the wrong answers with an error taxonomy, and read a sample by hand.
 4. Write the hypothesis, change one thing, measure, then keep it or undo it, with the cost.
 
@@ -35,16 +50,18 @@ So the first question I had to answer was how I would know a change made the sys
 
 The corpus also had 17 documents twice, under different names. They count as one.
 
-## Results
+## Targets
 
-None yet. The baseline fills this section. These targets for the development split were written before it, so I can't move them later.
+Written for the development split (501 questions) before the baseline, so I can't move them later. None is met yet.
 
-| Metric | Target | Result |
-|---|---|---|
-| Document recall@5 | 0.80 | pending |
-| Document recall@20 | 0.90 | pending |
-| Article recall@5 | 0.70 | pending |
-| Document MRR | 0.70 | pending |
+| Metric | Target | Development | Test |
+|---|---|---|---|
+| Document recall@5 | 0.80 | 0.59 | 0.61 |
+| Document recall@20 | 0.90 | 0.78 | 0.79 |
+| Article recall@5 | 0.70 | 0.37 | 0.37 |
+| Document MRR | 0.70 | 0.65 | 0.67 |
+
+Generating both test runs cost US$ 0.13.
 
 ## Evaluation
 
@@ -76,11 +93,15 @@ On the real data, with [uv](https://docs.astral.sh/uv/):
 
 ```bash
 uv run br-tax-rag download
-uv run br-tax-rag evaluate predictions.jsonl --split dev
+uv run br-tax-rag index                      # local embeddings, about 30 minutes on a Mac
+uv run br-tax-rag retrieve --split dev       # search only, no cost
+uv run br-tax-rag estimate --split dev       # cost before paying
+uv run br-tax-rag answer --mode rag --split dev
+uv run br-tax-rag evaluate data/predictions-rag-dev.jsonl --split dev
 uv run pytest
 ```
 
-`download` fetches the files at a pinned revision and checks their hashes. Add `--closed-book` to `evaluate` for a system without search.
+`download` fetches the files at a pinned revision and checks their hashes. `answer` needs `OPENAI_API_KEY` in the environment or in `.env`, and stops at a US$ 5 cap. Use `--mode closed-book` for the run without search, and add `--closed-book` when you evaluate it.
 
 ### Predictions file
 
@@ -90,7 +111,7 @@ One JSON object per line, shown here on several lines:
 {"question_id": "001",
  "retrieved": [{"doc_id": "Lei nº 9.250", "articles": ["8", "9"], "score": 0.9, "in_context": true}],
  "answer": "...",
- "citations": [{"doc_id": "Lei nº 9.250", "article": "8"}],
+ "citations": [{"doc_id": "Lei nº 9.250", "article": "8"}], "insufficient": false,
  "input_tokens": 0, "output_tokens": 0, "cost_usd": 0, "latency_ms": 0}
 ```
 
@@ -101,6 +122,9 @@ One JSON object per line, shown here on several lines:
 - Rules don't tell whether a free-text answer is complete or correct. An omitted exception with no number in it goes unnoticed.
 - Some questions have more than 5 gold laws, so a perfect system reaches 0.964 in document recall@5 on the development split.
 - Norm dates are skipped by pattern. A form not seen in the data can be read as a value, and some numbered documents can lose a real date.
+- The share of gold values doesn't punish a wrong guess. Read it next to how many stated values are gold.
+- The search covers only the documents the dataset cites, which is easier than searching all tax law.
+- The model is called by name, not by a pinned version.
 - precision@k divides by what was returned, so returning fewer than k is not penalised.
 - A system that doesn't label passages with articles scores zero by article.
 - Law references without the year can be ambiguous and stay unresolved.
