@@ -50,6 +50,7 @@ from br_tax_rag.reading import (
     sheet,
 )
 from br_tax_rag.report import MissingPredictions, evaluate, summary
+from br_tax_rag.rerank import BgeReranker, CachedReranker, Reranker
 from br_tax_rag.retrieve import retrieve, search
 from br_tax_rag.split import make_split
 
@@ -128,6 +129,7 @@ def _parse(argv: list[str] | None) -> tuple[argparse.Namespace, argparse.Argumen
             command.add_argument("--index", type=Path, default=Path("data/index"))
         if name in ("retrieve", "estimate", "answer"):
             command.add_argument("--search", choices=("dense", "hybrid"), default="dense")
+            command.add_argument("--rerank", action="store_true", help="reorder the first 50")
         if name == "index":
             command.add_argument("--embedder", choices=EMBEDDERS, default="bge-m3")
             command.add_argument("--chunking", choices=("fixed", "article"), default="fixed")
@@ -311,11 +313,19 @@ def _keywords(args: argparse.Namespace, index: Index) -> Bm25 | None:
     return Bm25([chunk.text for chunk in index.chunks])
 
 
+def _reranker(args: argparse.Namespace) -> Reranker | None:
+    if not getattr(args, "rerank", False):
+        return None
+    return CachedReranker(BgeReranker(), Path("data/rerank-scores.json"))
+
+
 def _retrieve(args: argparse.Namespace, dataset: Dataset, ids: list[str]) -> None:
     index = Index.load(args.index)
     wanted = set(ids)
     questions = [q for q in dataset.questions if q.id in wanted]
-    rows = retrieve(index, questions, load_embedder(index.embedder), _keywords(args, index))
+    rows = retrieve(
+        index, questions, load_embedder(index.embedder), _keywords(args, index), _reranker(args)
+    )
     out = args.out or Path(f"data/predictions-{args.split}.jsonl")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("".join(row.model_dump_json() + "\n" for row in rows), encoding="utf-8")
@@ -328,7 +338,9 @@ def _requests(
     if mode == "closed-book":
         return [(q, [], build_request(q, None)) for q in questions]
     index = Index.load(args.index)
-    found = search(index, questions, load_embedder(index.embedder), _keywords(args, index))
+    found = search(
+        index, questions, load_embedder(index.embedder), _keywords(args, index), _reranker(args)
+    )
     return [
         (q, row.retrieved, build_request(q, context))
         for q, (row, context) in zip(questions, found, strict=True)

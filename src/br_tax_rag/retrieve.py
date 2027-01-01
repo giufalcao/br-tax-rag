@@ -6,19 +6,25 @@ from br_tax_rag.data import Question
 from br_tax_rag.embed import Embedder
 from br_tax_rag.index import Index
 from br_tax_rag.predictions import Prediction, Retrieved
+from br_tax_rag.rerank import Reranker, reorder
 
 LAWS = 20  # the document metrics go up to 20 distinct laws
 IN_CONTEXT = 5  # chunks the model reads
 
 
 def search(
-    index: Index, questions: list[Question], embedder: Embedder, keywords: Bm25 | None = None
+    index: Index,
+    questions: list[Question],
+    embedder: Embedder,
+    keywords: Bm25 | None = None,
+    reranker: Reranker | None = None,
 ) -> list[tuple[Prediction, list[Chunk]]]:
     """For each question: the row with no answer yet, and the chunks the model would read.
 
     With keywords, the embedding ranking and the keyword ranking are fused.
     """
     queries = embedder.encode([q.text for q in questions])
+    texts = [chunk.text for chunk in index.chunks]
     results = []
     for question, query in zip(questions, queries, strict=True):
         found: list[Retrieved] = []
@@ -27,6 +33,8 @@ def search(
         ranking = index.rank(query)
         if keywords:
             ranking = fuse([[i for i, _ in ranking], keywords.rank(question.text)])
+        if reranker:
+            ranking = reorder(reranker, question.text, texts, [i for i, _ in ranking])
         for position, score in ranking:
             chunk = index.chunks[position]
             if len(context) < IN_CONTEXT:
@@ -48,6 +56,10 @@ def search(
 
 
 def retrieve(
-    index: Index, questions: list[Question], embedder: Embedder, keywords: Bm25 | None = None
+    index: Index,
+    questions: list[Question],
+    embedder: Embedder,
+    keywords: Bm25 | None = None,
+    reranker: Reranker | None = None,
 ) -> list[Prediction]:
-    return [row for row, _ in search(index, questions, embedder, keywords)]
+    return [row for row, _ in search(index, questions, embedder, keywords, reranker)]
