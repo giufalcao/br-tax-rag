@@ -2,7 +2,7 @@ from br_tax_rag.chunking import Chunk
 from br_tax_rag.data import Question
 from br_tax_rag.embed import FakeEmbedder
 from br_tax_rag.index import Index
-from br_tax_rag.retrieve import retrieve
+from br_tax_rag.retrieve import oracle_context, retrieve
 
 
 def question(number: str, text: str) -> Question:
@@ -39,3 +39,31 @@ def test_the_first_five_chunks_are_the_context_and_nothing_is_answered() -> None
 def test_fewer_laws_than_wanted_gives_the_whole_ranking() -> None:
     [prediction] = retrieve(index(3, 4), [question("001", "tema1")], FakeEmbedder())
     assert len(prediction.retrieved) == 12
+
+
+def _passage(doc: str, *articles: str) -> Chunk:
+    return Chunk(doc_id=doc, text=f"{doc} {articles}", articles=list(articles))
+
+
+def _asks(*gold: tuple[str, str]) -> Question:
+    return Question(
+        id="1",
+        text="?",
+        answer="",
+        gold_docs={d for d, _ in gold},
+        gold_articles=set(gold),
+        links=(),
+    )
+
+
+def test_the_oracle_reads_the_cited_articles_first_and_completes_with_the_search() -> None:
+    chunks = [_passage("A", "1"), _passage("A", "2", "3"), _passage("B", "9")]
+    searched = [_passage("C", "5"), chunks[0]]
+    question = _asks(("A", "1"), ("A", "2"), ("A", "3"))
+    context = oracle_context(question, chunks, searched, size=3)
+    assert context == [chunks[1], chunks[0], searched[0]]  # most articles first, no repeats
+
+
+def test_the_oracle_keeps_the_search_when_no_passage_carries_the_cited_articles() -> None:
+    searched = [_passage("C", "5")]
+    assert oracle_context(_asks(("X", "1")), [_passage("A", "1")], searched) == searched

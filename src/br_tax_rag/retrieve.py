@@ -63,3 +63,24 @@ def retrieve(
     reranker: Reranker | None = None,
 ) -> list[Prediction]:
     return [row for row, _ in search(index, questions, embedder, keywords, reranker)]
+
+
+def oracle_context(
+    question: Question, chunks: list[Chunk], searched: list[Chunk], size: int = IN_CONTEXT
+) -> list[Chunk]:
+    """A control: the passages that carry the cited articles, completed with the searched ones.
+
+    Without a passage for any cited article, the searched context is returned as it was.
+    """
+    wanted = set(question.gold_articles)
+    cover = [(c, {(c.doc_id, a) for a in c.articles}) for c in chunks]
+    chosen: list[Chunk] = []
+    while wanted and len(chosen) < size:
+        best, carried = max(cover, key=lambda item: len(item[1] & wanted), default=(None, set()))
+        if best is None or not carried & wanted:
+            break
+        chosen.append(best)
+        wanted -= carried
+    if not chosen:
+        return searched
+    return chosen + [c for c in searched if c not in chosen][: size - len(chosen)]

@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from br_tax_rag.bm25 import Bm25
-from br_tax_rag.chunking import build_chunks, leaks
+from br_tax_rag.chunking import Chunk, build_chunks, leaks
 from br_tax_rag.compare import compare
 from br_tax_rag.data import DataFormatError, Dataset, Question, load_dataset, load_split
 from br_tax_rag.download import HashMismatch, download
@@ -51,13 +51,13 @@ from br_tax_rag.reading import (
 )
 from br_tax_rag.report import MissingPredictions, evaluate, summary
 from br_tax_rag.rerank import CANDIDATES, BgeReranker, CachedReranker, FakeReranker, Reranker
-from br_tax_rag.retrieve import retrieve, search
+from br_tax_rag.retrieve import oracle_context, retrieve, search
 from br_tax_rag.split import make_split
 
 SEED = 2024
 EMBEDDERS = {"bge-m3": BgeM3.name, "fake": "fake"}
 MODELS: dict[str, Callable[[], Llm]] = {MODEL: OpenAILlm, "fake": FakeLlm}
-MODES = ("closed-book", "rag")
+MODES = ("closed-book", "rag", "oracle")
 CACHE = Path("data/llm-cache")
 # Invented spending of the fake model never counts against the real cap.
 LEDGERS = {MODEL: Path("data/spend.json"), "fake": Path("data/spend-fake.json")}
@@ -198,6 +198,8 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
         return
     if getattr(args, "split", "dev") == "test" and not args.milestone:
         parser.error("the test split needs --milestone (baseline or final)")
+    if getattr(args, "mode", None) == "oracle" and args.split == "test":
+        parser.error("the oracle control reads the reference answers' articles: dev split only")
     dataset = load_dataset(args.data)
     split = load_split(args.split_file)
     if args.command == "retrieve":
@@ -356,10 +358,24 @@ def _requests(
         _keywords(args, index),
         _reranker(args, index),
     )
+    if mode == "oracle":
+        return [
+            _oracle(q, index, context) for q, (_, context) in zip(questions, found, strict=True)
+        ]
     return [
         (q, row.retrieved, build_request(q, context))
         for q, (row, context) in zip(questions, found, strict=True)
     ]
+
+
+def _oracle(
+    question: Question, index: Index, searched: list[Chunk]
+) -> tuple[Question, list[Retrieved], Request]:
+    context = oracle_context(question, index.chunks, searched)
+    read = [
+        Retrieved(doc_id=c.doc_id, articles=c.articles, score=1.0, in_context=True) for c in context
+    ]
+    return question, read, build_request(question, context)
 
 
 def _questions(dataset: Dataset, ids: list[str]) -> list[Question]:
