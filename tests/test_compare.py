@@ -29,3 +29,18 @@ def test_different_questions_or_splits_are_not_compared() -> None:
         compare(report([1.0]), report([1.0, 1.0]))
     with pytest.raises(ValueError):
         compare(report([1.0]), report([1.0]) | {"split": "test"})
+
+
+def test_without_leak_drops_the_leaked_and_unreviewed_questions() -> None:
+    before, after = report([0.0, 0.0, 0.0, 0.0]), report([1.0, 0.0, 0.0, 1.0])
+    for rows in (before["per_question"], after["per_question"]):
+        for row, label in zip(rows, ["clean", "leak", "unreviewed", "law"], strict=True):
+            row["copy"] = label
+    result = compare(before, after, without_leak=True)["m"]
+    assert (result.n, result.after) == (2, 1.0)
+    assert compare(before, after)["m"].n == 4
+
+
+def test_without_leak_needs_reports_that_carry_the_labels() -> None:
+    with pytest.raises(ValueError, match="no copy labels"):
+        compare(report([1.0]), report([1.0]), without_leak=True)

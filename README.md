@@ -189,7 +189,7 @@ The questions come from the tax authority's manual of questions and answers. The
 | Development, 501 | 435 | 39 | 25 | 2 |
 | Test, 214 | 189 | 15 | 10 | 0 |
 
-No test answer leaked, and the test scores are the same with the threshold at a quarter. An answer reworded with other words is not caught. Each report records the hash of the predictions it scored, the labelling version and the hash of the verdicts.
+No test answer leaked, and the article scores on test are the same with the threshold at a quarter. An answer reworded with other words is not caught. Each report records the hash of the predictions it scored, the labelling version and the hash of the verdicts.
 
 Background: [Lewis et al.](https://arxiv.org/abs/2008.02637) on overlap between questions and training data, and [Kapoor and Narayanan](https://arxiv.org/abs/2207.07048) on leakage in machine learning research.
 

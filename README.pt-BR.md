@@ -189,7 +189,7 @@ As perguntas vêm do manual de perguntas e respostas da Receita. O manual não �
 | Desenvolvimento, 501 | 435 | 39 | 25 | 2 |
 | Teste, 214 | 189 | 15 | 10 | 0 |
 
-Nenhuma resposta do teste vazou, e as notas do teste são as mesmas com o corte em um quarto. Uma resposta reescrita com outras palavras não é pega. Cada relatório grava o hash das respostas avaliadas, a versão da regra de marcação e o hash dos vereditos.
+Nenhuma resposta do teste vazou, e as notas de artigo no teste são as mesmas com o corte em um quarto. Uma resposta reescrita com outras palavras não é pega. Cada relatório grava o hash das respostas avaliadas, a versão da regra de marcação e o hash dos vereditos.
 
 Referências: [Lewis et al.](https://arxiv.org/abs/2008.02637), sobre a sobreposição entre perguntas e dados de treino, e [Kapoor e Narayanan](https://arxiv.org/abs/2207.07048), sobre vazamento em pesquisa com aprendizado de máquina.
 

@@ -3,6 +3,8 @@
 import random
 from typing import Any, NamedTuple
 
+from br_tax_rag.copied import LEAKED
+
 _RESAMPLES = 10_000
 
 
@@ -16,12 +18,19 @@ class Difference(NamedTuple):
     n: int
 
 
-def compare(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Difference]:
+def compare(
+    before: dict[str, Any], after: dict[str, Any], without_leak: bool = False
+) -> dict[str, Difference]:
     first, second = (
         {row["id"]: row["metrics"] for row in report["per_question"]} for report in (before, after)
     )
     if before["split"] != after["split"] or first.keys() != second.keys():
         raise ValueError("the reports are not about the same questions")
+    if without_leak:
+        labels = {row["id"]: row.get("copy") for row in before["per_question"]}
+        if None in labels.values():
+            raise ValueError("the reports have no copy labels")
+        first = {i: m for i, m in first.items() if labels[i] not in LEAKED}
     result = {}
     for name in sorted({name for metrics in first.values() for name in metrics}):
         pairs = [

@@ -130,6 +130,9 @@ def _parse(argv: list[str] | None) -> tuple[argparse.Namespace, argparse.Argumen
     comparing = commands.add_parser("compare", help="two reports, question by question")
     comparing.add_argument("before", type=Path)
     comparing.add_argument("after", type=Path)
+    comparing.add_argument(
+        "--without-leak", action="store_true", help="only questions with no leaked answer"
+    )
     comparing.add_argument("--verbose", action="store_true", help="show the traceback")
     counting = commands.add_parser(
         "context-tokens", help=f"median tokens of the first {IN_CONTEXT} chunks"
@@ -251,7 +254,7 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
         reports = [json.loads(p.read_text(encoding="utf-8")) for p in (args.before, args.after)]
         print("| metric | before | after | change, 95% interval | better | worse | n |")
         print("|---" * 7 + "|")
-        for name, d in compare(*reports).items():
+        for name, d in compare(*reports, without_leak=args.without_leak).items():
             print(
                 f"| {name} | {d.before:.4f} | {d.after:.4f} | {d.low:+.4f} to {d.high:+.4f} "
                 f"| {d.better} | {d.worse} | {d.n} |"
