@@ -301,6 +301,7 @@ uv sync --extra embed --extra api
 uv run br-tax-rag download --dataset v2
 uv run br-tax-rag index --dataset v2 --chunking one-article --index data/index-v2-one-article
 uv run br-tax-rag estimate --dataset v2 --index data/index-v2-one-article   # cost before paying
+uv run br-tax-rag answer --dataset v2 --mode rag --index data/index-v2-one-article --candidates 30 --context-tokens 2478
 uv run br-tax-rag evaluate data/predictions-v2-rag-dev.jsonl --dataset v2
 uv run br-tax-rag compare before.json after.json --without-leak
 uv run pytest
