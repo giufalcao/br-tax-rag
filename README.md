@@ -63,6 +63,14 @@ Written for the development split (501 questions) before the baseline, so I can'
 
 Generating both test runs cost US$ 0.13.
 
+## Experiments
+
+Each one starts with a hypothesis and a decision rule, committed before the code.
+
+| # | Change | Result |
+|---|---|---|
+| [01](experiments/01-article-chunking.md) | Cut passages at article boundaries | Rejected: article recall@5 went from 0.371 to 0.368 |
+
 ## Evaluation
 
 Any system writes one JSON line per question. The evaluation reads that file and the gold references. It calls no model, so the same file always gives the same report.
@@ -98,6 +106,7 @@ uv run br-tax-rag retrieve --split dev       # search only, no cost
 uv run br-tax-rag estimate --split dev       # cost before paying
 uv run br-tax-rag answer --mode rag --split dev
 uv run br-tax-rag evaluate data/predictions-rag-dev.jsonl --split dev
+uv run br-tax-rag compare before.json after.json   # two reports, question by question
 uv run pytest
 ```
 
