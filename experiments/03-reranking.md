@@ -45,4 +45,30 @@ Added while the run was going, before any result. Exploratory: it does not chang
 
 ## Result
 
-Pending.
+Development split. **Arm A fails. Arm B passes** and is kept. The hypothesis (0.45) was not met.
+
+| Metric | Baseline | A: dense + rerank | B: hybrid + rerank |
+|---|---|---|---|
+| Article recall@5 | 0.371 | 0.397 (-0.002 to +0.055) | **0.405** (+0.003 to +0.064) |
+| Article recall@20 | 0.544 | 0.596 | 0.631 |
+| Document recall@5 | 0.589 | 0.619 | 0.636 |
+| Document MRR | 0.646 | 0.707 | 0.707 |
+
+Brackets are the 95% interval of the change. B passes narrowly on the metric the rule uses, two arms were tried, and B changes two things at once. B does not beat A clearly on article recall@5 (-0.009 to +0.024). That clause applies only when both pass.
+
+### Latency and cost
+
+Median of 20 development questions, uncached, on an Apple Silicon laptop.
+
+| Step | Seconds per question |
+|---|---|
+| Embedding search | 0.67 |
+| Hybrid search | 0.69 |
+| Reranking 20 candidates | 2.33 |
+| Reranking 50 candidates | 5.87 |
+
+No API cost. It needs a 2.3 GB model run locally.
+
+### Depth 20 (exploratory)
+
+Hybrid with 20 candidates: article recall@5 0.411 (+0.009 to +0.072 against the baseline), document recall@5 0.637, document MRR 0.711. Against 50 candidates there is no clear difference, and it takes 2.5 times less reranking time. This was not part of the decision rule, so it is a choice made after looking at development results.

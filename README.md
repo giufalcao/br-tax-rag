@@ -71,6 +71,7 @@ Each one starts with a hypothesis and a decision rule, committed before the code
 |---|---|---|
 | [01](experiments/01-article-chunking.md) | Cut passages at article boundaries | Rejected: article recall@5 went from 0.371 to 0.368 |
 | [02](experiments/02-hybrid-search.md) | Add keyword search (BM25) to the embeddings | Rejected by the rule: article recall@5 0.371 to 0.380. Recall@20 did improve, 0.544 to 0.590 |
+| [03](experiments/03-reranking.md) | Rerank the candidates with a local cross-encoder, over hybrid search | Kept, narrowly: article recall@5 0.371 to 0.405, about 6 s more per question. With 20 candidates instead of 50, 0.411 and about 2 s |
 
 ## Future work
 
@@ -80,7 +81,6 @@ Ideas I want to test, one at a time, with the same rule as above.
 |---|---|---|
 | Put the law name and article in each passage before indexing | Today a passage is searched without knowing which law it came from | [Contextual Retrieval](https://www.anthropic.com/engineering/contextual-retrieval), in a cheaper form with no model writing the context |
 | Search with a hypothetical answer (HyDE) | People ask in everyday words, the law answers in its own | [Gao et al.](https://arxiv.org/abs/2212.10496) |
-| Rerank fewer candidates | A deeper list is slower and isn't always better | [Huo et al.](https://arxiv.org/abs/2611.05908) |
 | Give the model the passages around each hit | An article often continues in the next passage | |
 
 What I'm leaving out for now:
