@@ -262,12 +262,21 @@ def _read_errors(args: argparse.Namespace, dataset: Dataset, ids: list[str]) -> 
     print(f"spent so far US$ {budget.spent:.4f} of {CAP_USD:g}")
 
 
+def _laws_read(retrieved: list[Retrieved]) -> list[str]:
+    return [r.doc_id for r in retrieved if r.in_context]
+
+
 def _cases(args: argparse.Namespace, dataset: Dataset, ids: list[str]) -> dict[str, Case]:
     """What the system was shown and what it answered, for each question."""
     predictions = load_predictions(args.predictions, {q.id for q in dataset.questions})
     cases = {}
-    for question, _, request in _requests(args, "rag", _questions(dataset, ids)):
+    for question, read, request in _requests(args, dataset, "rag", _questions(dataset, ids)):
         row = predictions[question.id]
+        if _laws_read(read) != _laws_read(row.retrieved):
+            raise SystemExit(
+                f"question {question.id}: {args.predictions} was not answered with the context "
+                "rebuilt here (dense search, no reranking). Only the baseline can be read."
+            )
         cases[question.id] = Case(
             question=question,
             shown=request.input,
@@ -346,7 +355,7 @@ def _retrieve(args: argparse.Namespace, dataset: Dataset, ids: list[str]) -> Non
 
 
 def _requests(
-    args: argparse.Namespace, mode: str, questions: list[Question]
+    args: argparse.Namespace, dataset: Dataset, mode: str, questions: list[Question]
 ) -> list[tuple[Question, list[Retrieved], Request]]:
     if mode == "closed-book":
         return [(q, [], build_request(q, None)) for q in questions]
@@ -359,9 +368,14 @@ def _requests(
         _reranker(args, index),
     )
     if mode == "oracle":
-        return [
-            _oracle(q, index, context) for q, (_, context) in zip(questions, found, strict=True)
-        ]
+        rows = zip(questions, found, strict=True)
+        requests = [_oracle(q, index, dataset.documents, context) for q, (_, context) in rows]
+        untouched = sum(
+            bool(q.gold_articles) and not any(r.doc_id in q.gold_docs for r in read)
+            for q, read, _ in requests
+        )
+        logger.warning("oracle: %d questions have no cited document in what it reads", untouched)
+        return requests
     return [
         (q, row.retrieved, build_request(q, context))
         for q, (row, context) in zip(questions, found, strict=True)
@@ -369,9 +383,9 @@ def _requests(
 
 
 def _oracle(
-    question: Question, index: Index, searched: list[Chunk]
+    question: Question, index: Index, documents: dict[str, str], searched: list[Chunk]
 ) -> tuple[Question, list[Retrieved], Request]:
-    context = oracle_context(question, index.chunks, searched)
+    context = oracle_context(question, index.chunks, documents, searched)
     read = [
         Retrieved(doc_id=c.doc_id, articles=c.articles, score=1.0, in_context=True) for c in context
     ]
@@ -390,8 +404,9 @@ def _estimate(args: argparse.Namespace, dataset: Dataset, ids: list[str]) -> Non
     lines = ["| mode | calls | cached | expected US$ | worst case US$ |", "|---" * 5 + "|"]
     notes = []
     total = 0.0
-    for mode in [args.mode] if args.mode else MODES:
-        requests = [request for _, _, request in _requests(args, mode, questions)]
+    allowed = [m for m in MODES if m != "oracle" or args.split != "test"]
+    for mode in [args.mode] if args.mode else allowed:
+        requests = [request for _, _, request in _requests(args, dataset, mode, questions)]
         seen = [(r, reply) for r in requests if (reply := cache.peek(r))]
         missing = [r for r in requests if not cache.peek(r)]
         per_character, output = _TOKENS_PER_CHARACTER, _OUTPUT_TOKENS
@@ -435,7 +450,7 @@ def _answer(args: argparse.Namespace, dataset: Dataset, ids: list[str]) -> None:
     for name in ("openai", "httpx", "httpcore"):
         logging.getLogger(name).setLevel(logging.WARNING)
     questions = _questions(dataset, ids)[: args.limit]
-    requests = _requests(args, args.mode, questions)
+    requests = _requests(args, dataset, args.mode, questions)
     out = args.out or Path(f"data/predictions-{args.mode}-{args.split}.jsonl")
     out.parent.mkdir(parents=True, exist_ok=True)
     budget = Budget(LEDGERS[args.model])

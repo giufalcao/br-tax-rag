@@ -1,5 +1,8 @@
 """Search only: what each question gets back from the index, with no answer yet."""
 
+from collections import Counter
+
+from br_tax_rag.articles import find_headings
 from br_tax_rag.bm25 import Bm25, fuse
 from br_tax_rag.chunking import Chunk
 from br_tax_rag.data import Question
@@ -65,22 +68,54 @@ def retrieve(
     return [row for row, _ in search(index, questions, embedder, keywords, reranker)]
 
 
-def oracle_context(
-    question: Question, chunks: list[Chunk], searched: list[Chunk], size: int = IN_CONTEXT
-) -> list[Chunk]:
-    """A control: the passages that carry the cited articles, completed with the searched ones.
+def _article_text(
+    chunk: Chunk, start: int, headings: list[tuple[int, str | None]], end: int
+) -> Counter[tuple[str, str]]:
+    """How many characters of each article of its document the passage holds."""
+    held: Counter[tuple[str, str]] = Counter()
+    ends = [*(position for position, _ in headings[1:]), end][: len(headings)]
+    for (position, number), following in zip(headings, ends, strict=True):
+        overlap = min(following, start + len(chunk.text)) - max(position, start)
+        if number and overlap > 0:
+            held[(chunk.doc_id, number)] += overlap
+    return held
 
-    Without a passage for any cited article, the searched context is returned as it was.
+
+def oracle_context(
+    question: Question,
+    chunks: list[Chunk],
+    documents: dict[str, str],
+    searched: list[Chunk],
+    size: int = IN_CONTEXT,
+) -> list[Chunk]:
+    """A control: the passages that hold the cited articles, completed with the searched ones.
+
+    An article counts as read with at least half of what its fullest passage holds: a passage
+    where it only begins does not. Without any cited article, the searched context is kept.
     """
-    wanted = set(question.gold_articles)
-    cover = [(c, {(c.doc_id, a) for a in c.articles}) for c in chunks]
+    cited = {doc_id for doc_id, _ in question.gold_articles}
+    headings = {d: find_headings(documents[d]) for d in cited if d in documents}
+    held: list[tuple[Chunk, Counter[tuple[str, str]]]] = []
+    start: dict[str, int] = {}
+    for chunk in chunks:
+        if chunk.doc_id not in headings:
+            continue
+        text = documents[chunk.doc_id]
+        start[chunk.doc_id] = text.index(chunk.text, start.get(chunk.doc_id, -1) + 1)
+        found = _article_text(chunk, start[chunk.doc_id], headings[chunk.doc_id], len(text))
+        held.append((chunk, found))
+    fullest = {a: max((found[a] for _, found in held), default=0) for a in question.gold_articles}
+    wanted = {a for a, most in fullest.items() if most}
+
+    def gain(found: Counter[tuple[str, str]]) -> tuple[int, int]:
+        enough = [a for a in wanted if 2 * found[a] >= fullest[a]]
+        return len(enough), sum(found[a] for a in wanted)
+
     chosen: list[Chunk] = []
     while wanted and len(chosen) < size:
-        best, carried = max(cover, key=lambda item: len(item[1] & wanted), default=(None, set()))
-        if best is None or not carried & wanted:
-            break
+        best, found = max(held, key=lambda item: gain(item[1]))
         chosen.append(best)
-        wanted -= carried
+        wanted -= {a for a in wanted if 2 * found[a] >= fullest[a]}
     if not chosen:
         return searched
     return chosen + [c for c in searched if c not in chosen][: size - len(chosen)]

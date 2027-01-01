@@ -2,7 +2,7 @@
 
 Answers about Brazilian personal income tax, taken from the law and cited. I built the evaluation first, then the simplest system it could measure.
 
-**Status:** baseline measured on the test split. Improvements come next. Nothing here is tax advice.
+**Status:** baseline measured on the test split. One improvement kept so far, measured on development. Nothing here is tax advice.
 
 ## Baseline
 
@@ -120,10 +120,11 @@ docker compose run --rm test
 On the real data, with [uv](https://docs.astral.sh/uv/):
 
 ```bash
+uv sync --extra embed --extra api
 uv run br-tax-rag download
 uv run br-tax-rag index                      # local embeddings, about 30 minutes on a Mac
 uv run br-tax-rag retrieve --split dev       # search only, no cost: hybrid, then reranking
-uv run br-tax-rag retrieve --search dense --no-rerank   # the baseline search
+uv run br-tax-rag retrieve --split dev --search dense --no-rerank   # the baseline search
 uv run br-tax-rag estimate --split dev       # cost before paying
 uv run br-tax-rag answer --mode rag --split dev
 uv run br-tax-rag evaluate data/predictions-rag-dev.jsonl --split dev
@@ -131,7 +132,7 @@ uv run br-tax-rag compare before.json after.json   # two reports, question by qu
 uv run pytest
 ```
 
-`download` fetches the files at a pinned revision and checks their hashes. `answer` needs `OPENAI_API_KEY` in the environment or in `.env`, and stops at a US$ 5 cap. Use `--mode closed-book` for the run without search, and add `--closed-book` when you evaluate it.
+The baseline tables were measured with `--search dense --no-rerank`; add it to `retrieve` and `answer` to reproduce them. `download` fetches the files at a pinned revision and checks their hashes. `answer` needs `OPENAI_API_KEY` in the environment or in `.env`, and stops at a US$ 5 cap. Use `--mode closed-book` for the run without search, and add `--closed-book` when you evaluate it.
 
 ### Predictions file
 

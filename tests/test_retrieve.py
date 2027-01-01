@@ -41,29 +41,42 @@ def test_fewer_laws_than_wanted_gives_the_whole_ranking() -> None:
     assert len(prediction.retrieved) == 12
 
 
-def _passage(doc: str, *articles: str) -> Chunk:
-    return Chunk(doc_id=doc, text=f"{doc} {articles}", articles=list(articles))
+def _passage(doc: str, text: str, *articles: str) -> Chunk:
+    return Chunk(doc_id=doc, text=text, articles=list(articles))
 
 
 def _asks(*gold: tuple[str, str]) -> Question:
-    return Question(
-        id="1",
-        text="?",
-        answer="",
-        gold_docs={d for d, _ in gold},
-        gold_articles=set(gold),
-        links=(),
-    )
+    docs = {doc for doc, _ in gold}
+    return Question(id="1", text="?", answer="", gold_docs=docs, gold_articles=set(gold), links=())
 
 
-def test_the_oracle_reads_the_cited_articles_first_and_completes_with_the_search() -> None:
-    chunks = [_passage("A", "1"), _passage("A", "2", "3"), _passage("B", "9")]
-    searched = [_passage("C", "5"), chunks[0]]
-    question = _asks(("A", "1"), ("A", "2"), ("A", "3"))
-    context = oracle_context(question, chunks, searched, size=3)
-    assert context == [chunks[1], chunks[0], searched[0]]  # most articles first, no repeats
+TAIL = "Art. 1 Primeiro artigo, curto. Art. 2 Come"
+BODY = "ça aqui e o corpo inteiro do segundo artigo fica neste trecho, que é o que importa."
+LAW = TAIL + BODY
+
+
+def test_the_oracle_picks_the_passage_that_holds_most_of_the_article() -> None:
+    first, second = _passage("A", TAIL, "1", "2"), _passage("A", BODY, "2")
+    searched = [_passage("C", "outro", "5")]
+    context = oracle_context(_asks(("A", "2")), [first, second], {"A": LAW}, searched, size=2)
+    assert context == [second, searched[0]]
+
+
+def test_the_oracle_covers_every_cited_article_without_repeating_passages() -> None:
+    first, second = _passage("A", TAIL, "1", "2"), _passage("A", BODY, "2")
+    question = _asks(("A", "1"), ("A", "2"))
+    context = oracle_context(question, [first, second], {"A": LAW}, [first], size=5)
+    assert sorted(c.text for c in context) == sorted([TAIL, BODY])
 
 
 def test_the_oracle_keeps_the_search_when_no_passage_carries_the_cited_articles() -> None:
-    searched = [_passage("C", "5")]
-    assert oracle_context(_asks(("X", "1")), [_passage("A", "1")], searched) == searched
+    searched = [_passage("C", "outro", "5")]
+    chunks = [_passage("A", LAW, "1", "2")]
+    assert oracle_context(_asks(("X", "1")), chunks, {"A": LAW}, searched) == searched
+
+
+def test_the_oracle_skips_a_cited_document_that_has_no_articles() -> None:
+    searched = [_passage("C", "outro", "5")]
+    chunks = [_passage("A", "um parecer sem artigos")]
+    documents = {"A": "um parecer sem artigos"}
+    assert oracle_context(_asks(("A", "1")), chunks, documents, searched) == searched

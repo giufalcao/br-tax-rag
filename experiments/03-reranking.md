@@ -71,4 +71,6 @@ No API cost. It needs a 2.3 GB model run locally.
 
 ### Depth 20 (exploratory)
 
-Hybrid with 20 candidates: article recall@5 0.411 (+0.009 to +0.072 against the baseline), document recall@5 0.637, document MRR 0.711. Against 50 candidates there is no clear difference, and it takes 2.5 times less reranking time. This was not part of the decision rule, so it is a choice made after looking at development results.
+Arms A and B reordered 50 candidates; the code now reorders 20.
+
+Hybrid with 20 candidates: article recall@5 0.411 (+0.009 to +0.072 against the baseline), document recall@5 0.637, document MRR 0.711. Against 50 candidates there is no clear difference in article recall@5 or recall@10, which covers what the model reads. Deeper in the list 20 is worse: article recall@20 drops from 0.631 to 0.590 (-0.064 to -0.019). It takes 2.5 times less reranking time. This was not part of the decision rule, so it is a choice made after looking at development results.
