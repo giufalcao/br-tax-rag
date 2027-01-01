@@ -254,7 +254,7 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
         reports = [json.loads(p.read_text(encoding="utf-8")) for p in (args.before, args.after)]
         print("| metric | before | after | change, 95% interval | better | worse | n |")
         print("|---" * 7 + "|")
-        for name, d in compare(*reports, without_leak=args.without_leak).items():
+        for name, d in compare(reports[0], reports[1], without_leak=args.without_leak).items():
             print(
                 f"| {name} | {d.before:.4f} | {d.after:.4f} | {d.low:+.4f} to {d.high:+.4f} "
                 f"| {d.better} | {d.worse} | {d.n} |"
